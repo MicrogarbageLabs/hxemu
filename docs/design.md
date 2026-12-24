@@ -187,7 +187,9 @@ static const AvrVariant avr_atmega328p = {
   instruction subset, FPU, number of MPU regions, and priority bits.
 - **RISC-V**: RV32I/E with M, C, A and Zicsr as flags, with interrupt
   controllers as separate devices. MicrogarbageOS's RV32IMC
-  interpreter (`src/vm/` there) is the starting point.
+  interpreter is the reference for decoding and semantics. hxemu's core
+  is its own code, because a core plug-in needs cycle tables, address
+  spaces and debug hooks that a sandboxing VM doesn't have.
 
 Instructions that a variant does not have trap the way that variant's
 silicon does. Firmware built for the wrong core then fails as it would
@@ -456,9 +458,84 @@ debugging is through GDB.
   touched which register, with field names from the tables), interrupt
   entry and exit, and wire traces to VCD.
 
+## Build and dependencies
+
+hxemu is an [hxide](https://github.com/MicrogarbageLabs/hxide) project:
+`hxemu.hxproj` at the root, set up the way MicrogarbageOS's
+`microgarbage.hxproj` is.
+
+```sh
+hxide build                           # the default target: linux, debug
+hxide build release --all-targets     # Linux, and Windows with MinGW-w64
+hxide test --all-targets              # every suite; Windows ones under wine
+hxide test san -t linux               # the address and UB sanitizers, as CI
+hxide dist                            # dist/packages/: hxemu, chips, boards, devices, docs
+```
+
+Targets are `linux` and `windows`, and configs are `debug`, `release`
+and `san`. Whether a device type or core family is compiled in is a
+target's `defines`.
+
+### Ecosystem tools come from their releases
+
+Other Microgarbage projects are used through their **published release
+packages**, at a pinned version and checked against the release's
+sha256 list, by small fetch scripts under `ci/` in the style of
+MicrogarbageOS's `ci/get-hxide.sh`. They are not copied, added as git
+submodules, or taken from a sibling checkout. If hxemu needs something
+that isn't in a release yet, the fix is to add it to that project's
+release.
+
+| Tool | From its release | Used for |
+|---|---|---|
+| hxide | the IDE, plus clang, lld and MinGW-w64; its clang also builds Cortex-M (with newlib) and RISC-V firmware | building hxemu and the test firmware it runs; debugging, below |
+| hxci | the test runner | running the suites as one dependency graph, with JUnit output for CI |
+| MicrogarbageOS | the dev kit and platform packages | ecosystem tests: real firmware booted on emulated boards |
+
+These gaps need changes in the other projects, not workarounds here:
+
+- **hxci's releases carry no assets** (as of v0.8). hxemu needs a
+  package with the `hxci` binary and `include/hxtests.h`. Until that
+  exists, CI pins hxci's release tag and builds it from that tag's
+  source archive, still not from a sibling checkout.
+- **MicrogarbageOS's releases have no board images.** The Nucleo-H745ZI-Q
+  test (below) needs the CM7 and CM4 ELFs published in its release.
+- **hxds has no release.** hxemu doesn't depend on it until it has one.
+- **AVR firmware has no toolchain in a release.** LLVM's clang can
+  generate AVR code, but hxide's release has no AVR C library or
+  runtime (avr-libc). Milestone 1's test sketches need one. Either
+  hxide's release gains it, or the test firmware is built once and
+  published as an hxemu test-asset release.
+
+### hxide as the front end
+
+hxide's debugger is lldb (through lldb-dap), and lldb speaks the GDB
+remote protocol. So hxemu's GDB server is a debug target for hxide with
+no new code on either side. hxide's STM32CubeMX import (v0.2.4) then
+gives the whole loop on one machine: import a CubeMX project, build it
+with hxide's Cortex-M clang, run it on an emulated board, and step it in
+the same window, with no hardware.
+
+hxide plans to reach real microcontrollers over SWD through probe-rs.
+If hxemu also answers as a probe there, one hxide project can switch
+between a board on the desk and an emulated one.
+
+A later step is an hxide "run on hxemu" target kind that starts hxemu
+with a board description and attaches. That would be an hxide feature,
+using hxemu's release.
+
+### hxemu's own releases
+
+Same shape as the rest of the ecosystem:
+`hxemu-vX.Y.Z-linux-x86_64.tar.xz`, a Windows archive and a sha256 list,
+plus a `nightly` built from the latest commit that passed the tests.
+Each holds the `hxemu` binary, the chip, board and device descriptions,
+the stimulus examples and the docs.
+
 ## Testing
 
-Tests run under hxci, as in MicrogarbageOS.
+Tests are hxci programs, built and run with `hxide test` like
+MicrogarbageOS's.
 
 - **Core conformance**: per-instruction tests generated from the ISA
   description (flags, edge cases, cycle counts). Comparing against real
@@ -468,8 +545,9 @@ Tests run under hxci, as in MicrogarbageOS.
   peripheral and report over a semihosting or test-UART channel.
 - **Ecosystem tests**: unmodified Arduino sketches and CubeMX example
   projects. Their serial output and wire traces must match golden files.
-- **MicrogarbageOS itself**: boot the real Nucleo-H745ZI-Q image (both
-  cores, intercore service channels) in CI with no hardware.
+- **MicrogarbageOS itself**: boot the Nucleo-H745ZI-Q image from a
+  MicrogarbageOS release (both cores, intercore service channels) in CI
+  with no hardware.
 
 ## Roadmap
 
@@ -478,7 +556,8 @@ Tests run under hxci, as in MicrogarbageOS.
    GPIO, Timer0/1/2, USART, SPI, TWI, ADC, watchdog, GDB server, pin,
    UART and I2C wires, BME280 and LED models, stimulus files. Done when
    unmodified Arduino sketches (`Blink`, `Serial`, `Wire` reading a
-   BME280) run and single-step in gdb.
+   BME280) run and single-step in gdb and in hxide. `hxemu.hxproj`, the
+   `ci/` fetch scripts for hxide and hxci, and CI from the start.
 2. **Second family early: Cortex-M0 (ARMv6-M)** on an STM32F0 or
    RP2040, with NVIC, SysTick, and the SVD generator. Done when the
    *same* BME280 model works unchanged behind STM32 I2C. This is the
@@ -487,7 +566,8 @@ Tests run under hxci, as in MicrogarbageOS.
    STM32H745 dual core. Done when the MicrogarbageOS board image boots.
 4. **CMSIS-DAP and CoreSight**, USB/IP export, then the bridge dongle.
    Done when Keil µVision flashes, halts and steps an emulated board.
-5. **RISC-V** (CH32V003, GD32VF103) from the existing RV32 interpreter.
+5. **RISC-V** (CH32V003, GD32VF103), using MicrogarbageOS's RV32
+   interpreter as the reference.
 6. Snapshots and reverse debugging, VCD, external-model protocol, more
    device models.
 
@@ -513,10 +593,11 @@ no code is taken from any of them.
 
 ## Open questions
 
-- What to share with MicrogarbageOS (the config parser, hxFAT for SD
-  images, the RV32 interpreter) and how: copy, submodule, or a small
-  common library both depend on.
-- How to distribute SVD/ATDF-derived tables given vendor licence terms:
+- Which MicrogarbageOS pieces hxemu wants from its release: hxFAT (to
+  format and check SD-card images; the dev kit's library and headers
+  may already be enough) and the `vm.cfg` parser (it currently lives
+  in an example host, not the library, so either it moves into the
+  library or hxemu has its own).- How to distribute SVD/ATDF-derived tables given vendor licence terms:
   ship generated files, or generate at build time from the user's copy?
 - Granularity of the external-model protocol: per transaction (simple,
   slow) or per batch with timestamps (fast, more complex).

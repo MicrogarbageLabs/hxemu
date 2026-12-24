@@ -12,6 +12,10 @@ Cortex-M (M0 through M7) and RISC-V.
 
 **Status: design only.** See [docs/design.md](docs/design.md).
 
+Builds with [hxide](https://github.com/MicrogarbageLabs/hxide) from
+`hxemu.hxproj`. Other Microgarbage tools (hxide, hxci, the MicrogarbageOS
+dev kit) come from their release packages, at pinned versions.
+
 Public domain ([CC0](LICENSE)), no warranty, and no third-party or
 vendored code. A sibling project of
 [MicrogarbageOS](https://github.com/MicrogarbageLabs/MicrogarbageOS).
