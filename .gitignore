@@ -1,0 +1,6 @@
+build/
+dist/
+deps/
+.hxide/
+.cache/
+fw/build/

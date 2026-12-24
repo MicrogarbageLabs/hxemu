@@ -1,0 +1,36 @@
+# hxemu -- a peripheral-level microcontroller emulator (docs/design.md), built
+# with hxide (github.com/MicrogarbageLabs/hxide).
+#
+#   ci/get-hxci.sh                      deps/hxci: the tests' hxtests.h (hxci's pinned release)
+#   ci/get-hxui.sh, ci/get-hxmix.sh     deps/: the window's and the sound's libraries (their releases)
+#   hxide test --all-targets            every suite
+#   hxide test san -t lib               the suites under the address and UB sanitizers
+#   hxide build release -t hxemu-run    dist/hxemu-run/release/hxemu-run: the emulator, no window
+#   fw/build.sh                         the test firmware (clang --target=avr) into tests/fw/
+#
+# The core is a library (src/): the scheduler, address spaces and wires
+# (src/core), the CPU cores (src/avr), the chips (src/mcu) and the devices on
+# a board (src/dev). Each program links it.
+
+name    = hxemu
+kind    = lib
+std.c   = c11
+cflags  = -Wall -Wextra -Wshadow
+incdir  = src deps/hxci/include
+exclude = fw/ tools/ deps/ docs/
+libs    = m
+
+[release]
+cflags  = -O2
+
+[config san]
+cflags  = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined
+ldflags = -fsanitize=address,undefined
+
+[target lib]                         # libhxemu.a and every test suite
+
+[target hxemu-run]                   # the emulator with no window, for CI and scripts
+name    = hxemu-run
+kind    = exe
+main    = tools/hxemu_run.c
+exclude = !tools/hxemu_run.c tests/
