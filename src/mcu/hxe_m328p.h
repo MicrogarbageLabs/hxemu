@@ -1,0 +1,53 @@
+/* hxe_m328p.h -- the ATmega328P (the Arduino Uno's chip): an AVR5 core, 32 KB
+ * of flash, 2 KB of SRAM, 1 KB of EEPROM, and its peripherals.
+ *
+ * Modelled so far: ports B, C and D; Timer0; USART0; sleep (every mode acts
+ * as idle); MCUCR.PUD; the general-purpose I/O registers. The other
+ * peripherals' registers exist and keep what is written, and the first access
+ * to each says that peripheral isn't modelled yet, so firmware runs and the
+ * gap is visible. An address with no register behind it is reported too. */
+#ifndef HXE_M328P_H
+#define HXE_M328P_H
+
+#include "avr/hxe_avr.h"
+#include "avr/hxe_avr_port.h"
+#include "avr/hxe_avr_timer.h"
+#include "avr/hxe_avr_usart.h"
+
+#define HXE_M328P_FLASH  32768
+#define HXE_M328P_SRAM   2048
+#define HXE_M328P_EEPROM 1024
+#define HXE_M328P_RAMEND 0x08FF
+
+/* vectors */
+enum { HXE_M328P_INT0 = 1, HXE_M328P_INT1, HXE_M328P_PCINT0, HXE_M328P_PCINT1, HXE_M328P_PCINT2,
+       HXE_M328P_WDT, HXE_M328P_TIMER2_COMPA, HXE_M328P_TIMER2_COMPB, HXE_M328P_TIMER2_OVF,
+       HXE_M328P_TIMER1_CAPT, HXE_M328P_TIMER1_COMPA, HXE_M328P_TIMER1_COMPB, HXE_M328P_TIMER1_OVF,
+       HXE_M328P_TIMER0_COMPA, HXE_M328P_TIMER0_COMPB, HXE_M328P_TIMER0_OVF, HXE_M328P_SPI_STC,
+       HXE_M328P_USART_RX, HXE_M328P_USART_UDRE, HXE_M328P_USART_TX, HXE_M328P_ADC,
+       HXE_M328P_EE_READY, HXE_M328P_ANALOG_COMP, HXE_M328P_TWI, HXE_M328P_SPM_READY };
+
+typedef struct hxe_m328p {
+    hxe_sched     *sched;
+    hxe_space      data;
+    hxe_avr        cpu;
+    uint8_t        flash[HXE_M328P_FLASH];
+    uint8_t        sram[HXE_M328P_SRAM];
+    uint8_t        eeprom[HXE_M328P_EEPROM];
+    hxe_avr_port   portb, portc, portd;
+    hxe_avr_timer8 timer0;
+    hxe_avr_usart  usart0;
+    bool           pud;
+    uint8_t        smcr, mcucr, mcusr;
+    uint8_t        store[0x100];     /* registers of peripherals not modelled yet */
+    uint8_t        reported[0x900 / 8];
+} hxe_m328p;
+
+hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz);
+void       hxe_m328p_destroy(hxe_m328p *m);
+void       hxe_m328p_reset(hxe_m328p *m);        /* power-on reset */
+/* a pin by its name: "PB5", or the Arduino Uno's "D13", "A0" */
+hxe_net   *hxe_m328p_pin(hxe_m328p *m, const char *name);
+const char *hxe_m328p_reg_name(uint16_t addr);  /* NULL if none */
+
+#endif

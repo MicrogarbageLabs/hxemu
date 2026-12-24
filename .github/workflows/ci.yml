@@ -1,0 +1,34 @@
+# Builds hxemu and runs its tests with hxide on every push and pull request.
+# Everything comes from pinned releases (ci/get-*.sh): hxide with its clang,
+# hxci's header. The test firmware is committed (fw/build.sh makes it), so no
+# AVR compiler is needed here.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  linux:
+    name: Linux (hxide's clang)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get hxide and hxci (their releases)
+        run: |
+          ci/get-hxide.sh "$RUNNER_TEMP/hxide"
+          echo "$RUNNER_TEMP/hxide" >> "$GITHUB_PATH"
+          ci/get-hxci.sh
+      - name: Test
+        run: hxide test -t lib
+      - name: Test (ASan, UBSan)
+        run: hxide test san -t lib
+      - name: Build hxemu-run
+        run: hxide build release -t hxemu-run
+      - name: Run the test firmware through hxemu-run
+        run: |
+          out=$(dist/hxemu-run/release/hxemu-run tests/fw/hello.hex < /dev/null)
+          test "$out" = "$(printf 'hello, hxemu\n9600')"
+          dist/hxemu-run/release/hxemu-run --stats --trace D13 tests/fw/blink.hex < /dev/null
