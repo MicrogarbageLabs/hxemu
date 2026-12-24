@@ -44,13 +44,13 @@ emulators are studied for ideas, never copied (see [Prior art](#prior-art)).
   with edges, and ADC inputs are numbers.
 - Cycle-exact pipelines for superscalar cores such as the Cortex-M7.
   Timing there is approximate (see [Time](#time-and-scheduling)).
-- A GUI as part of the core. Front ends (TUI, web, IDE panels) sit on
-  top of a C API.
+- A GUI inside the simulation core. The window ([hxui](#the-window-hxui))
+  and any other front end sit on top of the core's C API.
 
 ## Layers
 
 ```
- IDE / gdb / test scripts
+ hxemu window (hxui) · hxemu-run (headless) · IDE / gdb · test scripts
         │ GDB RSP (TCP)   CMSIS-DAP (USB bridge)   control API (C / socket)
  ───────▼─────────────────────────────────────────────────────────────
  debug        breakpoints, watchpoints, step, register/memory access,
@@ -68,10 +68,11 @@ emulators are studied for ideas, never copied (see [Prior art](#prior-art)).
  peripherals  GPIO, timers, USART, SPI, I2C/TWI, ADC, DMA, RCC, NVM, WDT
               register maps generated from SVD / ATDF; behaviour by hand
  ─────────────────────────────────────────────────────────────────────
- wires        pin (level+edge), I2C, SPI, UART, CAN, 1-Wire, analog
+ wires        pin (level+edge), I2C, SPI, UART, CAN, 1-Wire, analog, audio
  ─────────────────────────────────────────────────────────────────────
- devices      sensors, EEPROM/flash, SD card, LEDs, buttons, host pty,
-              scripted models, fault injection
+ devices      sensors, EEPROM/flash, SD card, LEDs, buttons, displays,
+              codecs, speakers (→ hxmix), host pty, scripted models,
+              fault injection
 ```
 
 ## Everything is a device
@@ -296,6 +297,7 @@ a protocol's transactions. Devices attach to the other end.
 | uart | bytes with baud rate, framing and parity; break; framing errors |
 | i2c | start, address+R/W, data byte, ACK/NACK, repeated start, stop; clock stretching |
 | spi | CS assert/deassert, full-duplex byte or word exchange, mode |
+| audio | sample frames with rate, format and channels; see [Audio](#audio-hxmix) |
 | can, 1-wire | frames / slots (later) |
 
 A bit-banged I2C driver toggling GPIO pins drives an **i2c-over-pins
@@ -339,6 +341,112 @@ framing error, sensor out-of-range or frozen, flash write failures and
 wear-out, SD card removal mid-write, brown-out (a reset of kind
 `BROWN_OUT` at a chosen time), watchdog expiry and clock failure (the
 HSE fails and the clock security system kicks in).
+
+## The window (hxui)
+
+hxemu's front end is a window drawn with
+[hxui](https://github.com/MicrogarbageLabs/hxui), the same library hxide
+is drawn with. The simulation core stays a library with a C API and no
+UI code in it, and there are two programs on top:
+
+- `hxemu`: the window, for working with a board interactively.
+- `hxemu-run`: headless, for CI and scripts. Same core, same board
+  descriptions, no display needed.
+
+What the window shows, all built from the board description and the
+generated register tables:
+
+- **The board**: LEDs, 7-segment digits, buttons and switches you
+  click, potentiometers as sliders driving analog wires, rotary
+  encoders.
+- **Displays**: framebuffer devices (SSD1306, ST7735, ILI9341,
+  a parallel-RGB LTDC panel) drawn as textures at their real
+  resolution, updated as the firmware writes them.
+- **Consoles**: one terminal per UART wire.
+- **Registers**: each peripheral's registers, with fields named from
+  the SVD/ATDF tables. They update live, and reads are tagged as
+  debugger reads so they have no side effects.
+- **Wires**: a logic analyser on pins, I2C, SPI and UART (decoded
+  transactions, not just edges), and a scope on analog and audio wires.
+- **Time**: run, pause, step, a speed control (real time, a multiple
+  of it, or as fast as possible), and the stimulus timeline.
+
+Rules that keep this from breaking the simulation:
+
+- **The UI runs on its own thread and never blocks the simulation.**
+  At quantum boundaries the core publishes what the UI needs (display
+  framebuffers, pin states, register snapshots, trace tails), and the
+  UI draws the latest copy. A slow GPU costs frames, never simulated
+  time.
+- **Input from the window is host I/O, like the pty.** Every click,
+  slider move and key goes in with its simulated timestamp and can be
+  saved as a stimulus file. A session you drove by hand then replays
+  exactly in `hxemu-run`.
+- hxui's headless and null platforms let CI run the window's code with
+  no display, including checking displays' contents against golden
+  images.
+
+Because hxide is also drawn with hxui, the same panels can later be
+embedded in hxide beside the source and the debugger.
+
+## Audio (hxmix)
+
+Firmware that makes sound (SAI and I2S to a codec, a DAC driven by a
+timer and DMA, PWM into an RC filter, a buzzer on a pin) is heard
+through the host's speakers, mixed by
+[hxmix](https://github.com/MicrogarbageLabs/hxmix). Audio is delayed
+by a buffer's worth, and that's the only difference from the real
+board.
+
+### The audio wire
+
+A new wire type carries sample frames with their rate, format and
+channel count, timestamped in simulated time. Producers turn their own
+peripheral's behaviour into frames:
+
+| Producer | How frames are made |
+|---|---|
+| SAI / I2S | frames shifted out at the frame-sync rate the clock tree produces; DMA feeds the data register as on the chip |
+| DAC | the output holds each written value until the next write, so a timer-triggered DMA sets the sample rate |
+| PWM pin | duty cycle averaged through a configurable RC low-pass model |
+| buzzer / speaker on a pin | pin edges become a square wave |
+| codec device (WM8994, CS43L22, …) | configured by the firmware over I2C like the real part; its I2S input goes to its outputs at its volume and mute settings |
+
+Sinks are devices at the end of the wire: headphones, a speaker, a line
+out. A sink hands its frames to an hxmix **stream**. hxmix resamples
+from any source rate to the host's, so the sample rate is exactly what
+the firmware's clock configuration produced. A PLL set up to give
+47,991 Hz instead of 48,000 really does play slightly flat.
+
+Several sinks mix as separate streams with their own volume and pan,
+so two boards, or a speaker and a buzzer, can sit left and right.
+hxmix's optional output stage has a limiter, and it is on by default
+here: firmware bugs that write full-scale noise shouldn't hurt.
+
+### Two clocks
+
+Simulated time and the sound card's time run separately, and only the
+stream's ring buffer connects them:
+
+- **Faster than real time**: when the ring is above its high-water
+  mark, the scheduler sleeps the host until there is room. The
+  emulation is then paced by the audio clock. The ring's depth is the
+  delay you hear, about 40–100 ms and configurable.
+- **Slower than real time** (a heavy M7 image on a slow host): the
+  ring underruns. hxmix holds the stream's place rather than skipping,
+  so the sound has gaps but stays in order, and the window reports
+  that the emulation fell behind. Simulated time is unaffected.
+- **Offline** (`hxemu-run`, CI): there is no sound card. Sinks write
+  WAV files instead, and a test compares the output with a golden file
+  sample for sample.
+
+Audio is an output only, and throttling changes wall-clock time, not
+simulated time. So determinism holds with sound on.
+
+**Audio in** works the other way: SAI or I2S receive, ADC inputs and
+PDM microphones are fed from WAV files at simulated time, which is
+deterministic. A live host microphone would be host I/O like the pty,
+recordable to a stimulus file. That comes later.
 
 ## Machine description
 
@@ -491,6 +599,8 @@ release.
 | hxide | the IDE, plus clang, lld and MinGW-w64; its clang also builds Cortex-M (with newlib) and RISC-V firmware | building hxemu and the test firmware it runs; debugging, below |
 | hxci | the test runner | running the suites as one dependency graph, with JUnit output for CI |
 | MicrogarbageOS | the dev kit and platform packages | ecosystem tests: real firmware booted on emulated boards |
+| hxui | the library and headers, per platform | the `hxemu` window |
+| hxmix | the library and headers, with its `out/` sound-device backends | audio sinks, resampling, mixing, WAV output |
 
 These gaps need changes in the other projects, not workarounds here:
 
@@ -500,6 +610,11 @@ These gaps need changes in the other projects, not workarounds here:
   source archive, still not from a sibling checkout.
 - **MicrogarbageOS's releases have no board images.** The Nucleo-H745ZI-Q
   test (below) needs the CM7 and CM4 ELFs published in its release.
+- **hxui and hxmix have no releases yet.** Both need a package with
+  their library (per platform: Linux, Windows) and headers before the
+  window and audio can be built from them. hxmix is already an hxide
+  project, so this is mostly an `hxide dist` and a release workflow.
+  The headless core and `hxemu-run` don't need either one.
 - **hxds has no release.** hxemu doesn't depend on it until it has one.
 - **AVR firmware has no toolchain in a release.** LLVM's clang can
   generate AVR code, but hxide's release has no AVR C library or
@@ -507,7 +622,7 @@ These gaps need changes in the other projects, not workarounds here:
   hxide's release gains it, or the test firmware is built once and
   published as an hxemu test-asset release.
 
-### hxide as the front end
+### hxide as the debugger
 
 hxide's debugger is lldb (through lldb-dap), and lldb speaks the GDB
 remote protocol. So hxemu's GDB server is a debug target for hxide with
@@ -556,14 +671,18 @@ MicrogarbageOS's.
    GPIO, Timer0/1/2, USART, SPI, TWI, ADC, watchdog, GDB server, pin,
    UART and I2C wires, BME280 and LED models, stimulus files. Done when
    unmodified Arduino sketches (`Blink`, `Serial`, `Wire` reading a
-   BME280) run and single-step in gdb and in hxide. `hxemu.hxproj`, the
-   `ci/` fetch scripts for hxide and hxci, and CI from the start.
+   BME280, `tone()` on a buzzer) run and single-step in gdb and in
+   hxide. `hxemu.hxproj`, the `ci/` fetch scripts for hxide and hxci,
+   and CI from the start. A first `hxemu` window (board, LEDs,
+   console, registers) and the audio wire with a buzzer sink, once
+   hxui and hxmix have releases.
 2. **Second family early: Cortex-M0 (ARMv6-M)** on an STM32F0 or
    RP2040, with NVIC, SysTick, and the SVD generator. Done when the
    *same* BME280 model works unchanged behind STM32 I2C. This is the
    test of the abstractions, and it comes before they harden.
 3. **ARMv7-M / v7E-M** (M3, M4, M7 with FPU), RCC clock tree, DMA,
-   STM32H745 dual core. Done when the MicrogarbageOS board image boots.
+   STM32H745 dual core, SAI, DAC and a codec model. Done when the
+   MicrogarbageOS board image boots and its audio plays through hxmix.
 4. **CMSIS-DAP and CoreSight**, USB/IP export, then the bridge dongle.
    Done when Keil µVision flashes, halts and steps an emulated board.
 5. **RISC-V** (CH32V003, GD32VF103), using MicrogarbageOS's RV32
