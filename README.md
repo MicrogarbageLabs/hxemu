@@ -20,7 +20,8 @@ behind. `hxemu-run` is the same emulator with no window, for CI.
 
 Builds with [hxide](https://github.com/MicrogarbageLabs/hxide) from
 `hxemu.hxproj`. Other Microgarbage tools (hxide, hxci, the MicrogarbageOS
-dev kit, hxui, hxmix) come from their release packages, at pinned versions.
+dev kit, hxui v0.1.0, hxmix v0.1.0) come from their release packages, at
+pinned versions.
 
 Public domain ([CC0](LICENSE)), no warranty, and no third-party or
 vendored code. A sibling project of

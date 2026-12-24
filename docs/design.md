@@ -599,8 +599,8 @@ release.
 | hxide | the IDE, plus clang, lld and MinGW-w64; its clang also builds Cortex-M (with newlib) and RISC-V firmware | building hxemu and the test firmware it runs; debugging, below |
 | hxci | the test runner | running the suites as one dependency graph, with JUnit output for CI |
 | MicrogarbageOS | the dev kit and platform packages | ecosystem tests: real firmware booted on emulated boards |
-| hxui | the library and headers, per platform | the `hxemu` window |
-| hxmix | the library and headers, with its `out/` sound-device backends | audio sinks, resampling, mixing, WAV output |
+| hxui (v0.1.0) | `hxui-linux-x86_64.tar.gz`, `hxui-windows-x86_64.zip`: a static library per platform (core included), `libhxui-audio.a`, headers | the `hxemu` window |
+| hxmix (v0.1.0) | `hxmix-linux-x86_64.tar.gz`, `hxmix-windows-x86_64.zip`: `libhxmix.a`, a library per sound device, headers | audio sinks, resampling, mixing, WAV output |
 
 These gaps need changes in the other projects, not workarounds here:
 
@@ -610,17 +610,57 @@ These gaps need changes in the other projects, not workarounds here:
   source archive, still not from a sibling checkout.
 - **MicrogarbageOS's releases have no board images.** The Nucleo-H745ZI-Q
   test (below) needs the CM7 and CM4 ELFs published in its release.
-- **hxui and hxmix have no releases yet.** Both need a package with
-  their library (per platform: Linux, Windows) and headers before the
-  window and audio can be built from them. hxmix is already an hxide
-  project, so this is mostly an `hxide dist` and a release workflow.
-  The headless core and `hxemu-run` don't need either one.
 - **hxds has no release.** hxemu doesn't depend on it until it has one.
 - **AVR firmware has no toolchain in a release.** LLVM's clang can
   generate AVR code, but hxide's release has no AVR C library or
   runtime (avr-libc). Milestone 1's test sketches need one. Either
   hxide's release gains it, or the test firmware is built once and
   published as an hxemu test-asset release.
+
+### Linking hxui and hxmix
+
+Each release publishes a Linux `.tar.gz`, a Windows `.zip` and a
+`*-sha256.txt` file listing both. `ci/get-hxui.sh` and `ci/get-hxmix.sh`
+(the same shape as `get-hxide.sh`, with `HXUI_VERSION` and
+`HXMIX_VERSION` defaulting to the pinned versions) unpack them under
+`deps/`, which git ignores:
+
+```sh
+ci/get-hxui.sh  deps    # deps/hxui-linux-x86_64/, deps/hxui-windows-x86_64/
+ci/get-hxmix.sh deps    # deps/hxmix-linux-x86_64/, deps/hxmix-windows-x86_64/
+```
+
+`hxemu.hxproj` then links the libraries like any others. hxui's
+platform libraries contain its core, so each program links exactly one
+of them. The audio and device libraries come before the libraries they
+use:
+
+```ini
+[target hxemu]                       # the window, X11 + ALSA
+kind    = exe
+incdir  = deps/hxui-linux-x86_64/include deps/hxmix-linux-x86_64/include
+ldflags = -Ldeps/hxui-linux-x86_64 -Ldeps/hxmix-linux-x86_64
+libs    = hxui-audio hxui-x11 hxmix-out-alsa hxmix dl pthread m
+
+[target hxemu-win]                   # the window, Win32 + WASAPI
+name    = hxemu
+kind    = exe
+cc      = x86_64-w64-mingw32-gcc
+incdir  = deps/hxui-windows-x86_64/include deps/hxmix-windows-x86_64/include
+ldflags = -static -Ldeps/hxui-windows-x86_64 -Ldeps/hxmix-windows-x86_64
+libs    = hxui-audio hxui-win32 hxmix-out-wasapi hxmix ole32 gdi32 user32 m
+
+[target hxemu-run]                   # headless: no hxui and no sound device
+kind    = exe
+incdir  = deps/hxmix-linux-x86_64/include
+ldflags = -Ldeps/hxmix-linux-x86_64
+libs    = hxmix pthread m            # hxm_wav and resampling for the WAV sinks
+```
+
+The window's tests link `libhxui-headless.a` (offscreen GLES2, so CI
+needs no display) or `libhxui-null.a` in place of the X11 library.
+Moving to a new hxui or hxmix version means changing the pinned
+version and re-running the fetch scripts.
 
 ### hxide as the debugger
 
@@ -672,10 +712,10 @@ MicrogarbageOS's.
    UART and I2C wires, BME280 and LED models, stimulus files. Done when
    unmodified Arduino sketches (`Blink`, `Serial`, `Wire` reading a
    BME280, `tone()` on a buzzer) run and single-step in gdb and in
-   hxide. `hxemu.hxproj`, the `ci/` fetch scripts for hxide and hxci,
-   and CI from the start. A first `hxemu` window (board, LEDs,
-   console, registers) and the audio wire with a buzzer sink, once
-   hxui and hxmix have releases.
+   hxide. `hxemu.hxproj`, the `ci/` fetch scripts for hxide, hxci,
+   hxui and hxmix, and CI from the start. A first `hxemu` window
+   (board, LEDs, console, registers) and the audio wire with a buzzer
+   sink.
 2. **Second family early: Cortex-M0 (ARMv6-M)** on an STM32F0 or
    RP2040, with NVIC, SysTick, and the SVD generator. Done when the
    *same* BME280 model works unchanged behind STM32 I2C. This is the
