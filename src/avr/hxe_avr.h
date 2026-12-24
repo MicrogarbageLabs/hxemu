@@ -61,6 +61,18 @@ typedef enum { HXE_AVR_STOP_NONE, HXE_AVR_STOP_BREAKPOINT, HXE_AVR_STOP_BREAK, H
 
 typedef struct hxe_avr hxe_avr;
 
+/* a shadow call stack entry: the core records each call and interrupt entry
+ * and drops them as the stack unwinds, so a debugger has exact backtraces
+ * without unwind tables (which compilers don't emit for AVR) */
+typedef struct hxe_avr_frame {
+    uint32_t ret;            /* the return address, in words */
+    uint32_t entry;          /* where the call went, in words */
+    uint16_t sp;             /* SP after the return address was pushed */
+    bool     irq;            /* an interrupt, not a call */
+} hxe_avr_frame;
+
+#define HXE_AVR_SHADOW_MAX 128
+
 /* what the chip around the core answers */
 typedef struct hxe_avr_hooks {
     bool (*sleep)(void *ctx, hxe_avr *c);              /* SLEEP: whether to sleep (SMCR.SE) */
@@ -95,6 +107,11 @@ struct hxe_avr {
 
     uint8_t  *bp;            /* breakpoints: a bit per program word, NULL when none */
     bool      step;          /* stop after one instruction */
+    /* checked after every instruction when set: true stops the core (HXE_AVR_STOP_STEP) */
+    bool    (*stop_check)(void *ctx, hxe_avr *c);
+    void     *stop_ctx;
+    hxe_avr_frame *shadow;   /* the shadow call stack, when enabled (hxe_avr_shadow) */
+    int       depth;         /* its entries; may pass HXE_AVR_SHADOW_MAX (the deepest are then not kept) */
     hxe_avr_hooks hooks;
     hxe_access acc;
     unsigned  illegal_reported;
@@ -120,6 +137,8 @@ hxe_time   hxe_avr_run(void *ctx, hxe_time start, hxe_time end);
 int  hxe_avr_step(hxe_avr *c);
 
 void hxe_avr_set_breakpoint(hxe_avr *c, uint32_t word, bool on);
+/* start (or stop) keeping the shadow call stack; it starts empty */
+void hxe_avr_shadow(hxe_avr *c, bool on);
 /* whether instruction word op takes two words (LDS, STS, JMP, CALL) */
 bool hxe_avr_is_32bit(uint16_t op);
 

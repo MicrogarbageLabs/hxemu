@@ -179,6 +179,7 @@ void hxe_m328p_destroy(hxe_m328p *m) {
     hxe_sched_cancel(m->sched, &m->timer2.ev);
     hxe_sched_cancel(m->sched, &m->usart0.tx_done);
     free(m->cpu.bp);
+    free(m->cpu.shadow);
     hxe_space_free(&m->data);
     free(m);
 }

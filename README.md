@@ -23,22 +23,30 @@ the whole design and the roadmap). Working now:
   address spaces, pins and UART wires;
 - the AVR5 core, every instruction with megaAVR cycle counts and
   interrupts;
-- the ATmega328P with ports B, C and D, Timer0 (all modes, compare
-  outputs on their pins), USART0 and sleep. Its other peripherals'
+- the ATmega328P with ports B, C and D, Timer0, Timer1 and Timer2 (all
+  their modes, compare outputs on their pins), USART0 and sleep. Its other peripherals'
   registers keep what's written and say on first use that they aren't
   modelled yet;
 - `hxemu-run`: firmware (Intel HEX or ELF) on the command line, USART0
-  on stdin and stdout, pin traces.
+  on stdin and stdout, pin traces;
+- `hxemu-dap`: hxemu as a debug adapter (the Debug Adapter Protocol),
+  so hxide's debugger (`HXIDE_LLDB_DAP=path/to/hxemu-dap`, the project's
+  program the firmware ELF) or VS Code debugs the firmware: source-line
+  breakpoints and stepping, exact backtraces through interrupts,
+  registers, every I/O register by name, globals, and USART0 in the
+  output pane. Locals need `.debug_info`, which isn't read yet.
 
-Not yet: Timer1 and Timer2, SPI, TWI, the ADC, the watchdog, the EEPROM,
-external and pin-change interrupts, the GDB server, device models,
-stimulus files, the window and sound.
+Not yet: SPI, TWI, the ADC, the watchdog, the EEPROM, external and
+pin-change interrupts, device models, stimulus files, the window and
+sound, a GDB server.
 
 ```sh
 ci/get-hxci.sh                                  # the tests' header, from hxci's release
 hxide test -t lib                               # every suite
 hxide build release -t hxemu-run
 dist/hxemu-run/release/hxemu-run --trace D13 tests/fw/blink.hex
+hxide build release -t hxemu-dap
+HXIDE_LLDB_DAP=$PWD/dist/hxemu-dap/release/hxemu-dap hxide   # then debug tests/fw/tick.elf
 ```
 
 `fw/` holds the test firmware, built with clang's AVR target and a small

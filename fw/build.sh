@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CC=${CC:-clang}
-FLAGS="--target=avr -mmcu=atmega328p -Os -std=c11 -Wall -Wextra -ffreestanding -fno-builtin -nostdlib"
+FLAGS="--target=avr -mmcu=atmega328p -Os -g -ffile-prefix-map=$PWD=. -std=c11 -Wall -Wextra -ffreestanding -fno-builtin -nostdlib"
 mkdir -p fw/build tests/fw
 
 "$CC" $FLAGS -c fw/crt0.S -o fw/build/crt0.o
@@ -20,6 +20,7 @@ for src in fw/*.c; do
     "$CC" $FLAGS -c "$src" -o "fw/build/$name.o"
     "$CC" $FLAGS -fuse-ld=lld -Wl,-T,fw/avr5.ld -Wl,--gc-sections -Wl,-e,__vectors fw/build/crt0.o "fw/build/$name.o" -o "fw/build/$name.elf"
     python3 -I tools/elf2hex.py "fw/build/$name.elf" > "tests/fw/$name.hex"
+    cp "fw/build/$name.elf" "tests/fw/$name.elf"   # with DWARF (relative paths), for hxemu-dap
     names+=("$name")
 done
 
@@ -31,4 +32,16 @@ done
         echo "    ;"
     done
 } > tests/fw_images.h
+# tick.elf and hello.elf with their debug information, for the debugger's tests
+python3 -I - fw/build/tick.elf fw/build/hello.elf > tests/fw_debug.h <<'PY'
+import os, sys
+print("/* tests/fw_debug.h -- written by fw/build.sh: test firmware ELFs, with their DWARF. */")
+for path in sys.argv[1:]:
+    data = open(path, "rb").read()
+    name = os.path.basename(path).replace(".", "_")
+    print("static const unsigned char fw_%s[%d] = {" % (name, len(data)))
+    for i in range(0, len(data), 16):
+        print("    " + ", ".join("0x%02X" % b for b in data[i:i + 16]) + ",")
+    print("};")
+PY
 echo "built: ${names[*]}"

@@ -32,3 +32,7 @@ jobs:
           out=$(dist/hxemu-run/release/hxemu-run tests/fw/hello.hex < /dev/null)
           test "$out" = "$(printf 'hello, hxemu\n9600')"
           dist/hxemu-run/release/hxemu-run --stats --trace D13 tests/fw/blink.hex < /dev/null
+      - name: Debug a session through hxemu-dap
+        run: |
+          hxide build release -t hxemu-dap
+          python3 -I tools/dap_smoke.py dist/hxemu-dap/release/hxemu-dap

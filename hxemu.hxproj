@@ -6,6 +6,7 @@
 #   hxide test --all-targets            every suite
 #   hxide test san -t lib               the suites under the address and UB sanitizers
 #   hxide build release -t hxemu-run    dist/hxemu-run/release/hxemu-run: the emulator, no window
+#   hxide build release -t hxemu-dap    dist/hxemu-dap/release/hxemu-dap: the debug adapter (HXIDE_LLDB_DAP)
 #   fw/build.sh                         the test firmware (clang --target=avr) into tests/fw/
 #
 # The core is a library (src/): the scheduler, address spaces and wires
@@ -34,3 +35,9 @@ name    = hxemu-run
 kind    = exe
 main    = tools/hxemu_run.c
 exclude = !tools/hxemu_run.c tests/
+
+[target hxemu-dap]                   # hxemu as a debug adapter (DAP on stdin/stdout), for hxide and VS Code
+name    = hxemu-dap
+kind    = exe
+main    = tools/hxemu_dap.c
+exclude = !tools/hxemu_dap.c tests/

@@ -32,9 +32,10 @@ emulators are studied for ideas, never copied (see [Prior art](#prior-art)).
 - **Devices independent of peripherals.** A BME280 model attaches to "an
   I2C bus". It works unchanged behind an AVR TWI, an STM32 I2C or
   bit-banged GPIO.
-- **Standard debug links.** GDB remote serial protocol first, so it
-  works with gdb, VS Code, CLion and Ozone. Then a CMSIS-DAP probe, so
-  it works with Keil, IAR, pyOCD and OpenOCD.
+- **Standard debug links.** The Debug Adapter Protocol first, so it
+  works with hxide's debugger and VS Code with no new code on their
+  side. Then the GDB remote serial protocol (gdb, CLion, Ozone) and a
+  CMSIS-DAP probe (Keil, IAR, pyOCD, OpenOCD).
 - **Deterministic.** The same inputs give the same run, bit for bit.
   Save states, rewind and reproducible CI failures all depend on this.
 
@@ -50,8 +51,8 @@ emulators are studied for ideas, never copied (see [Prior art](#prior-art)).
 ## Layers
 
 ```
- hxemu window (hxui) · hxemu-run (headless) · IDE / gdb · test scripts
-        │ GDB RSP (TCP)   CMSIS-DAP (USB bridge)   control API (C / socket)
+ hxemu window (hxui) · hxemu-run (headless) · hxide / VS Code / gdb · test scripts
+        │ DAP (stdio)   GDB RSP (TCP)   CMSIS-DAP (USB bridge)   control API (C / socket)
  ───────▼─────────────────────────────────────────────────────────────
  debug        breakpoints, watchpoints, step, register/memory access,
               CoreSight model (DHCSR, DCRSR, FPB, DWT, ITM) for Cortex-M
@@ -158,7 +159,7 @@ typedef struct CpuCoreType {
     const SpaceDesc *spaces;                         /* what must be mapped */
     int  (*execute)(Cpu *c, int64_t cycle_budget);   /* returns cycles used */
     void (*set_irq)(Cpu *c, int line, int level);    /* from the irq controller */
-    /* the debugger contract: one GDB server serves every core */
+    /* the debugger contract: one DAP adapter (and later GDB server) serves every core */
     const RegDesc *regs;                             /* also generates GDB target XML */
     int  (*reg_read)(Cpu *c, int reg, uint64_t *val);
     int  (*reg_write)(Cpu *c, int reg, uint64_t val);
@@ -512,7 +513,46 @@ trace), Intel HEX or raw binary.
 
 ## Debug
 
-### GDB remote serial protocol (first)
+### The Debug Adapter Protocol (first: hxide)
+
+hxide's debugger is a DAP client: it starts an adapter (lldb-dap, or
+the program `HXIDE_LLDB_DAP` names) and speaks the Debug Adapter
+Protocol to it. So hxemu is an adapter itself, `hxemu-dap`, and hxide
+debugs firmware in hxemu the way it debugs a host program, with no
+change to hxide. VS Code and other DAP clients work the same way. This
+is also how hxide plans to reach real boards (probe-rs is a DAP
+adapter), so one hxide project can switch between the two.
+
+lldb behind a GDB server would have been the other way in, but lldb has
+no AVR support, and the emulator knows more than a GDB server can say.
+
+What `hxemu-dap` gives (built, milestone 1):
+
+- **launch** takes the firmware ELF as `program`; its DWARF line tables
+  give the source lines and its symbols the names. `args` are hxemu
+  options (`--clock`, `--mcu`). USART0's output arrives as output
+  events, in hxide's output pane.
+- **Breakpoints** on source lines (a line with no code slides to the
+  next one that has some), set as the core's breakpoint bitmap.
+- **Backtraces from a shadow call stack.** AVR compilers emit no unwind
+  tables, so instead the core records every call and interrupt entry
+  and drops them as the stack unwinds (by SP, so longjmp is handled).
+  The backtrace is exact, interrupts included.
+- **Stepping** by source line: next (over calls and interrupts), step
+  in (into calls, not interrupt handlers), step out. A per-instruction
+  check in the core decides when to stop, so a step runs at full speed.
+- **Scopes:** the registers (with SREG's flags, PC as function+offset,
+  the cycle count and simulated time); every I/O register by name, read
+  with debugger access so reading UDR0 doesn't take the byte; the ELF's
+  globals.
+- **evaluate**: registers, I/O registers, globals, `*ADDRESS`.
+- Returning from main (the test runtime's BREAK) ends the session with
+  main's return value as the exit code.
+
+Not yet: locals and types, and inlined functions shown as their callers'
+lines (these need `.debug_info`), watchpoints, and changing values.
+
+### GDB remote serial protocol (later)
 
 One server serves every core. It is built on the core's `RegDesc`
 table, which also generates the target-description XML, so gdb learns
@@ -552,7 +592,7 @@ documented, and works with one IDE only.
 CMSIS-DAP and CoreSight are ARM-only. Keil does not target AVR at all
 (its 8-bit product, C51, is for the 8051). AVR's own debug links
 (debugWIRE, JTAG, UPDI) are a possible later addition. Until then, AVR
-debugging is through GDB.
+debugging is through DAP (hxide, VS Code) and, later, GDB.
 
 ## Determinism, snapshots, trace
 
@@ -664,20 +704,23 @@ version and re-running the fetch scripts.
 
 ### hxide as the debugger
 
-hxide's debugger is lldb (through lldb-dap), and lldb speaks the GDB
-remote protocol. So hxemu's GDB server is a debug target for hxide with
-no new code on either side. hxide's STM32CubeMX import (v0.2.4) then
-gives the whole loop on one machine: import a CubeMX project, build it
-with hxide's Cortex-M clang, run it on an emulated board, and step it in
-the same window, with no hardware.
+hxide's debugger speaks DAP, and `hxemu-dap` is a DAP adapter (see
+[Debug](#debug)), so setting `HXIDE_LLDB_DAP` to `hxemu-dap` debugs
+firmware in hxemu from hxide with no new code on either side. Checked
+with hxide's own client code (`src/debug.c`): a line breakpoint, the
+backtrace, a watch and a step. hxide's STM32CubeMX import (v0.2.4)
+then gives the whole loop on one machine once Cortex-M is in: import a
+CubeMX project, build it with hxide's Cortex-M clang, run it on an
+emulated board, and step it in the same window, with no hardware.
 
 hxide plans to reach real microcontrollers over SWD through probe-rs.
 If hxemu also answers as a probe there, one hxide project can switch
 between a board on the desk and an emulated one.
 
-A later step is an hxide "run on hxemu" target kind that starts hxemu
-with a board description and attaches. That would be an hxide feature,
-using hxemu's release.
+A later step is an hxide "run on hxemu" target kind that picks
+`hxemu-dap` per project (today the adapter is one setting for all of
+hxide) and passes it the board description. That would be an hxide
+feature, using hxemu's release.
 
 ### hxemu's own releases
 
@@ -708,10 +751,10 @@ MicrogarbageOS's.
 
 1. **Framework + AVR (ATmega328P).** Device model, address spaces,
    scheduler with exact timing, AVR5 core, interrupt vector controller,
-   GPIO, Timer0/1/2, USART, SPI, TWI, ADC, watchdog, GDB server, pin,
-   UART and I2C wires, BME280 and LED models, stimulus files. Done when
-   unmodified Arduino sketches (`Blink`, `Serial`, `Wire` reading a
-   BME280, `tone()` on a buzzer) run and single-step in gdb and in
+   GPIO, Timer0/1/2, USART, SPI, TWI, ADC, watchdog, the DAP adapter
+   for hxide, pin, UART and I2C wires, BME280 and LED models, stimulus
+   files. Done when unmodified Arduino sketches (`Blink`, `Serial`,
+   `Wire` reading a BME280, `tone()` on a buzzer) run and single-step in
    hxide. `hxemu.hxproj`, the `ci/` fetch scripts for hxide, hxci,
    hxui and hxmix, and CI from the start. A first `hxemu` window
    (board, LEDs, console, registers) and the audio wire with a buzzer

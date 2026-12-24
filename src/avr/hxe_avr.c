@@ -116,6 +116,32 @@ static uint32_t pop_pc(hxe_avr *c) {
     return pc & c->pc_mask;
 }
 
+/* the shadow call stack: a call or interrupt pushes, and any return drops the
+ * entries whose return address is now above SP (so longjmp unwinds it too) */
+static void shadow_call(hxe_avr *c, uint32_t ret, uint32_t entry, bool irq) {
+    if (!c->shadow) return;
+    while (c->depth > 0 && c->depth <= HXE_AVR_SHADOW_MAX && c->shadow[c->depth - 1].sp <= c->sp) c->depth--;
+    if (c->depth < HXE_AVR_SHADOW_MAX) c->shadow[c->depth] = (hxe_avr_frame){ ret, entry, c->sp, irq };
+    c->depth++;
+}
+
+static void shadow_ret(hxe_avr *c) {
+    if (!c->shadow) return;
+    if (c->depth > HXE_AVR_SHADOW_MAX) { c->depth--; return; }
+    while (c->depth > 0 && c->shadow[c->depth - 1].sp < c->sp) c->depth--;
+}
+
+void hxe_avr_shadow(hxe_avr *c, bool on) {
+    if (on && !c->shadow) {
+        c->shadow = calloc(HXE_AVR_SHADOW_MAX, sizeof *c->shadow);
+        if (!c->shadow) abort();
+    } else if (!on) {
+        free(c->shadow);
+        c->shadow = NULL;
+    }
+    c->depth = 0;
+}
+
 static inline uint16_t rX(const hxe_avr *c) { return (uint16_t)(c->r[26] | (c->r[27] << 8)); }
 static inline uint16_t rY(const hxe_avr *c) { return (uint16_t)(c->r[28] | (c->r[29] << 8)); }
 static inline uint16_t rZ(const hxe_avr *c) { return (uint16_t)(c->r[30] | (c->r[31] << 8)); }
@@ -360,7 +386,7 @@ static int exec(hxe_avr *c) {
                 uint32_t k = ((uint32_t)(((op >> 3) & 0x3E) | (op & 1)) << 16) | fetch(c, c->pc);
                 uint32_t ret = (c->pc + 1) & c->pc_mask;
                 c->pc = k & c->pc_mask;
-                if (op & 2) { push_pc(c, ret); return 4; }
+                if (op & 2) { push_pc(c, ret); shadow_call(c, ret, c->pc, false); return 4; }
                 return 3;
             }
             switch (op & 0xF) {
@@ -391,8 +417,9 @@ static int exec(hxe_avr *c) {
                     return 1;
                 }
                 switch (op) {
-                case 0x9508: c->pc = pop_pc(c); return 4;                                       /* RET */
-                case 0x9518: c->pc = pop_pc(c); c->sreg |= HXE_SREG_I; c->irq_hold = true; return 4;   /* RETI */
+                case 0x9508: c->pc = pop_pc(c); shadow_ret(c); return 4;                        /* RET */
+                case 0x9518: c->pc = pop_pc(c); shadow_ret(c);                                  /* RETI */
+                             c->sreg |= HXE_SREG_I; c->irq_hold = true; return 4;
                 case 0x9588:                                                                    /* SLEEP */
                     if (c->hooks.sleep && c->hooks.sleep(c->hooks.ctx, c)) c->state = HXE_AVR_SLEEPING;
                     return 1;
@@ -412,7 +439,8 @@ static int exec(hxe_avr *c) {
             case 0x9:
                 switch (op) {
                 case 0x9409: c->pc = rZ(c) & c->pc_mask; return 2;                              /* IJMP */
-                case 0x9509: push_pc(c, c->pc); c->pc = rZ(c) & c->pc_mask; return 3;           /* ICALL */
+                case 0x9509: { uint32_t ret = c->pc; push_pc(c, ret); c->pc = rZ(c) & c->pc_mask;   /* ICALL */
+                               shadow_call(c, ret, c->pc, false); return 3; }
                 }
                 return illegal(c, op);                                                          /* EIJMP, EICALL */
             }
@@ -468,8 +496,10 @@ static int exec(hxe_avr *c) {
     }
     case 0xD: {                                                      /* RCALL */
         int k = (int16_t)(op << 4) >> 4;
-        push_pc(c, c->pc);
+        uint32_t ret = c->pc;
+        push_pc(c, ret);
         c->pc = (uint32_t)(c->pc + (uint32_t)k) & c->pc_mask;
+        shadow_call(c, ret, c->pc, false);
         return 3;
     }
     case 0xE: c->r[D4] = K8; return 1;                               /* LDI (SER) */
@@ -502,9 +532,11 @@ static int take_irq(hxe_avr *c) {
     int vec = __builtin_ctzll(c->irq_pending);
     int cycles = c->v->pc_bytes == 3 ? 5 : 4;
     if (c->state == HXE_AVR_SLEEPING) { c->state = HXE_AVR_RUNNING; cycles += 4; }
-    push_pc(c, c->pc);
+    uint32_t ret = c->pc;
+    push_pc(c, ret);
     c->sreg &= (uint8_t)~HXE_SREG_I;
     c->pc = ((uint32_t)vec * c->v->vector_words) & c->pc_mask;
+    shadow_call(c, ret, c->pc, true);
     if (c->hooks.irq_ack) c->hooks.irq_ack(c->hooks.ctx, c, vec);
     return cycles;
 }
@@ -548,7 +580,9 @@ hxe_time hxe_avr_run(void *ctx, hxe_time start, hxe_time end) {
         c->cycles += (uint64_t)n;
         c->t += (hxe_time)n * c->period;
         if (c->state == HXE_AVR_STOPPED) break;
-        if (c->step) { c->state = HXE_AVR_STOPPED; c->stop = HXE_AVR_STOP_STEP; break; }
+        if (c->step || (c->stop_check && c->stop_check(c->stop_ctx, c))) {
+            c->state = HXE_AVR_STOPPED; c->stop = HXE_AVR_STOP_STEP; break;
+        }
     }
     return c->t;
 }
