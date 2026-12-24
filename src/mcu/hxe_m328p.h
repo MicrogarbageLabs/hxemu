@@ -1,8 +1,9 @@
 /* hxe_m328p.h -- the ATmega328P (the Arduino Uno's chip): an AVR5 core, 32 KB
  * of flash, 2 KB of SRAM, 1 KB of EEPROM, and its peripherals.
  *
- * Modelled so far: ports B, C and D; Timer0; USART0; sleep (every mode acts
- * as idle); MCUCR.PUD; the general-purpose I/O registers. The other
+ * Modelled so far: ports B, C and D; Timer0, Timer1 and Timer2 (synchronous;
+ * Timer2's 32 kHz crystal mode and Timer1's input capture pin not yet); USART0;
+ * sleep (every mode acts as idle); MCUCR.PUD; the general-purpose I/O registers. The other
  * peripherals' registers exist and keep what is written, and the first access
  * to each says that peripheral isn't modelled yet, so firmware runs and the
  * gap is visible. An address with no register behind it is reported too. */
@@ -35,7 +36,7 @@ typedef struct hxe_m328p {
     uint8_t        sram[HXE_M328P_SRAM];
     uint8_t        eeprom[HXE_M328P_EEPROM];
     hxe_avr_port   portb, portc, portd;
-    hxe_avr_timer8 timer0;
+    hxe_avr_timer  timer0, timer1, timer2;
     hxe_avr_usart  usart0;
     bool           pud;
     uint8_t        smcr, mcucr, mcusr;

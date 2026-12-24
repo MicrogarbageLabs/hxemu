@@ -153,6 +153,45 @@ HXTEST(fast_pwm_duty) {
     HXCHECK(m->cpu.instructions < 100);         /* PWM in hardware; the CPU sleeps */
 }
 
+/* the high and low times of a square wave on a pin, from its recorded edges */
+static void check_wave(const pinrec *r, int from, hxe_time high, hxe_time period, int min_periods) {
+    int checked = 0;
+    for (int i = from; i + 2 < r->n; i++) {
+        if (!r->lvl[i]) continue;
+        HXCHECK_EQ_UINT(r->t[i + 1] - r->t[i], high);
+        HXCHECK_EQ_UINT(r->t[i + 2] - r->t[i], period);
+        checked++;
+    }
+    HXCHECK(checked >= min_periods);
+}
+
+HXTEST(timer1_temp_fast_pwm_icr_and_timer2_ctc) {
+    boot(fw_timers_hex);
+    pinrec oc1a; watch(&oc1a, "D9");
+    pinrec oc2a; watch(&oc2a, "D11");
+    run_to(HXE_MS(10));
+    /* 0x1234 written high byte first, read back low byte first */
+    HXCHECK_EQ_INT(m->store[0x4A], 0x34);
+    HXCHECK_EQ_INT(m->store[0x4B], 0x12);
+    /* fast PWM, TOP = ICR1 = 1999, clk/8 (0.5 us): 1 ms period, high 500 ticks */
+    check_wave(&oc1a, 2, HXE_US(250), HXE_MS(1), 5);
+    /* CTC toggling every 125 ticks of 8 us: edges 1 ms apart */
+    HXREQUIRE(oc2a.n > 6);
+    for (int i = 3; i < oc2a.n; i++) HXCHECK_EQ_UINT(oc2a.t[i] - oc2a.t[i - 1], HXE_MS(1));
+    /* ICF1 sets at TOP in mode 14, TOV1 too; the debugger's view of TCNT1 is within TOP */
+    HXCHECK((m->timer1.tifr & 0x21) == 0x21);
+    HXCHECK(hxe_avr_timer_count(&m->timer1) <= 1999);
+}
+
+HXTEST(timer1_phase_correct_like_arduino) {
+    boot(fw_phase_hex);
+    pinrec oc1b; watch(&oc1b, "D10");
+    run_to(HXE_MS(20));
+    /* 8-bit phase correct, clk/64 (4 us): 510 ticks a period, high from the match counting
+       down to the match counting up, 256 ticks */
+    check_wave(&oc1b, 2, HXE_US(1024), HXE_US(2040), 5);
+}
+
 /* ---- loaders ---- */
 
 HXTEST(ihex_errors) {
@@ -194,13 +233,13 @@ static void capture(void *ctx, hxe_log_level lvl, const char *msg) {
 }
 
 HXTEST(unmodelled_register_is_reported_once) {
-    /* LDI r16, 1; STS 0x81 (TCCR1B), r16; STS 0x81, r16; LDS r17, 0x81; BREAK */
+    /* LDI r16, 1; STS 0x7A (ADCSRA), r16; STS 0x7A, r16; LDS r17, 0x7A; BREAK */
     static const char prog[] =
-        ":10000000" "01E0" "0093" "8100" "0093" "8100" "1091" "8100" "9895" "XX\n";
+        ":10000000" "01E0" "0093" "7A00" "0093" "7A00" "1091" "7A00" "9895" "XX\n";
     char hex[64];
     /* fill in the checksum */
     unsigned sum = 0x10;
-    const uint8_t bytes[16] = { 0x01, 0xE0, 0x00, 0x93, 0x81, 0x00, 0x00, 0x93, 0x81, 0x00, 0x10, 0x91, 0x81, 0x00, 0x98, 0x95 };
+    const uint8_t bytes[16] = { 0x01, 0xE0, 0x00, 0x93, 0x7A, 0x00, 0x00, 0x93, 0x7A, 0x00, 0x10, 0x91, 0x7A, 0x00, 0x98, 0x95 };
     for (int i = 0; i < 16; i++) sum += bytes[i];
     snprintf(hex, sizeof hex, "%.41s%02X\n:00000001FF\n", prog, (unsigned)(-sum & 0xFF));
     logged[0] = 0;
@@ -209,9 +248,9 @@ HXTEST(unmodelled_register_is_reported_once) {
     HXCHECK(run_to_break(HXE_MS(1)));
     hxe_log_set(NULL, NULL);
     HXCHECK_EQ_INT(m->cpu.r[17], 1);            /* it kept what was written */
-    HXCHECK(strstr(logged, "TCCR1B") != NULL);
-    HXCHECK(strstr(logged, "Timer1") != NULL);
-    HXCHECK(strstr(strstr(logged, "TCCR1B") + 1, "TCCR1B") == NULL);    /* once, for three accesses */
+    HXREQUIRE(strstr(logged, "ADCSRA") != NULL);
+    HXCHECK(strstr(logged, "the ADC") != NULL);
+    HXCHECK(strstr(strstr(logged, "ADCSRA") + 1, "ADCSRA") == NULL);    /* once, for three accesses */
 }
 
 HXTESTS_MAIN()

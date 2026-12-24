@@ -10,7 +10,7 @@ static const struct { uint16_t addr; const char *name; const char *unit; } regs[
     { 0x23, "PINB", 0 }, { 0x24, "DDRB", 0 }, { 0x25, "PORTB", 0 },
     { 0x26, "PINC", 0 }, { 0x27, "DDRC", 0 }, { 0x28, "PORTC", 0 },
     { 0x29, "PIND", 0 }, { 0x2A, "DDRD", 0 }, { 0x2B, "PORTD", 0 },
-    { 0x35, "TIFR0", 0 }, { 0x36, "TIFR1", "Timer1" }, { 0x37, "TIFR2", "Timer2" },
+    { 0x35, "TIFR0", 0 }, { 0x36, "TIFR1", 0 }, { 0x37, "TIFR2", 0 },
     { 0x3B, "PCIFR", "pin-change interrupts" }, { 0x3C, "EIFR", "external interrupts" },
     { 0x3D, "EIMSK", "external interrupts" }, { 0x3E, "GPIOR0", 0 },
     { 0x3F, "EECR", "the EEPROM" }, { 0x40, "EEDR", "the EEPROM" }, { 0x41, "EEARL", "the EEPROM" },
@@ -25,16 +25,16 @@ static const struct { uint16_t addr; const char *name; const char *unit; } regs[
     { 0x68, "PCICR", "pin-change interrupts" }, { 0x69, "EICRA", "external interrupts" },
     { 0x6B, "PCMSK0", "pin-change interrupts" }, { 0x6C, "PCMSK1", "pin-change interrupts" },
     { 0x6D, "PCMSK2", "pin-change interrupts" },
-    { 0x6E, "TIMSK0", 0 }, { 0x6F, "TIMSK1", "Timer1" }, { 0x70, "TIMSK2", "Timer2" },
+    { 0x6E, "TIMSK0", 0 }, { 0x6F, "TIMSK1", 0 }, { 0x70, "TIMSK2", 0 },
     { 0x78, "ADCL", "the ADC" }, { 0x79, "ADCH", "the ADC" }, { 0x7A, "ADCSRA", "the ADC" },
     { 0x7B, "ADCSRB", "the ADC" }, { 0x7C, "ADMUX", "the ADC" }, { 0x7E, "DIDR0", "the ADC" },
     { 0x7F, "DIDR1", "the analog comparator" },
-    { 0x80, "TCCR1A", "Timer1" }, { 0x81, "TCCR1B", "Timer1" }, { 0x82, "TCCR1C", "Timer1" },
-    { 0x84, "TCNT1L", "Timer1" }, { 0x85, "TCNT1H", "Timer1" }, { 0x86, "ICR1L", "Timer1" },
-    { 0x87, "ICR1H", "Timer1" }, { 0x88, "OCR1AL", "Timer1" }, { 0x89, "OCR1AH", "Timer1" },
-    { 0x8A, "OCR1BL", "Timer1" }, { 0x8B, "OCR1BH", "Timer1" },
-    { 0xB0, "TCCR2A", "Timer2" }, { 0xB1, "TCCR2B", "Timer2" }, { 0xB2, "TCNT2", "Timer2" },
-    { 0xB3, "OCR2A", "Timer2" }, { 0xB4, "OCR2B", "Timer2" }, { 0xB6, "ASSR", "Timer2" },
+    { 0x80, "TCCR1A", 0 }, { 0x81, "TCCR1B", 0 }, { 0x82, "TCCR1C", 0 },
+    { 0x84, "TCNT1L", 0 }, { 0x85, "TCNT1H", 0 }, { 0x86, "ICR1L", 0 },
+    { 0x87, "ICR1H", 0 }, { 0x88, "OCR1AL", 0 }, { 0x89, "OCR1AH", 0 },
+    { 0x8A, "OCR1BL", 0 }, { 0x8B, "OCR1BH", 0 },
+    { 0xB0, "TCCR2A", 0 }, { 0xB1, "TCCR2B", 0 }, { 0xB2, "TCNT2", 0 },
+    { 0xB3, "OCR2A", 0 }, { 0xB4, "OCR2B", 0 }, { 0xB6, "ASSR", "Timer2's asynchronous mode" },
     { 0xB8, "TWBR", "TWI" }, { 0xB9, "TWSR", "TWI" }, { 0xBA, "TWAR", "TWI" }, { 0xBB, "TWDR", "TWI" },
     { 0xBC, "TWCR", "TWI" }, { 0xBD, "TWAMR", "TWI" },
     { 0xC0, "UCSR0A", 0 }, { 0xC1, "UCSR0B", 0 }, { 0xC2, "UCSR0C", 0 },
@@ -124,7 +124,9 @@ static bool on_sleep(void *ctx, hxe_avr *c) {
 static void on_ack(void *ctx, hxe_avr *c, int vec) {
     (void)c;
     hxe_m328p *m = ctx;
-    hxe_avr_timer8_ack(&m->timer0, vec);
+    hxe_avr_timer_ack(&m->timer0, vec);
+    hxe_avr_timer_ack(&m->timer1, vec);
+    hxe_avr_timer_ack(&m->timer2, vec);
     hxe_avr_usart_ack(&m->usart0, vec);
 }
 
@@ -147,9 +149,15 @@ hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
     hxe_avr_port_init(&m->portb, 'B', &m->data, 0x23, s, &m->pud);
     hxe_avr_port_init(&m->portc, 'C', &m->data, 0x26, s, &m->pud);
     hxe_avr_port_init(&m->portd, 'D', &m->data, 0x29, s, &m->pud);
-    hxe_avr_timer8_init(&m->timer0, "TIMER0", &m->cpu, &m->data, 0x35, 0x44, 0x6E, hxe_avr_t0_prescale,
+    hxe_avr_timer8_init(&m->timer0, 0, &m->cpu, &m->data, 0x35, 0x44, 0x6E, hxe_avr_t0_prescale,
                         HXE_M328P_TIMER0_COMPA, HXE_M328P_TIMER0_COMPB, HXE_M328P_TIMER0_OVF,
                         &m->portd, 6, &m->portd, 5);    /* OC0A = PD6, OC0B = PD5 */
+    hxe_avr_timer16_init(&m->timer1, 1, &m->cpu, &m->data, 0x36, 0x80, 0x6F, hxe_avr_t0_prescale,
+                         HXE_M328P_TIMER1_CAPT, HXE_M328P_TIMER1_COMPA, HXE_M328P_TIMER1_COMPB, HXE_M328P_TIMER1_OVF,
+                         &m->portb, 1, &m->portb, 2);   /* OC1A = PB1, OC1B = PB2 */
+    hxe_avr_timer8_init(&m->timer2, 2, &m->cpu, &m->data, 0x37, 0xB0, 0x70, hxe_avr_t2_prescale,
+                        HXE_M328P_TIMER2_COMPA, HXE_M328P_TIMER2_COMPB, HXE_M328P_TIMER2_OVF,
+                        &m->portb, 3, &m->portd, 3);    /* OC2A = PB3, OC2B = PD3 */
     hxe_avr_usart_init(&m->usart0, "USART0", &m->cpu, &m->data, 0xC0,
                        HXE_M328P_USART_RX, HXE_M328P_USART_UDRE, HXE_M328P_USART_TX);
     hxe_space_map_io(&m->data, R_SMCR, "SMCR", sys_read, sys_write, m, R_SMCR);
@@ -167,6 +175,8 @@ void hxe_m328p_reset(hxe_m328p *m) {
 void hxe_m328p_destroy(hxe_m328p *m) {
     if (!m) return;
     hxe_sched_cancel(m->sched, &m->timer0.ev);
+    hxe_sched_cancel(m->sched, &m->timer1.ev);
+    hxe_sched_cancel(m->sched, &m->timer2.ev);
     hxe_sched_cancel(m->sched, &m->usart0.tx_done);
     free(m->cpu.bp);
     hxe_space_free(&m->data);
