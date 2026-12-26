@@ -196,4 +196,32 @@ HXTEST(command_line_sections_win_over_the_file) {
     hxe_board_free(b);
 }
 
+/* freed mid-run, with events queued in devices (a measuring sensor, a buzzer's
+ * next block, a bouncing button) and in the chip: nothing touches freed memory */
+HXTEST(free_with_events_pending) {
+    write_file("tone.hex", fw_tone_hex);
+    write_file("hello.hex", fw_hello_hex);
+    char err[512] = "";
+    hxe_board *b = load("[chip.u1]\nfirmware = tone.hex\n"
+                        "[device.bz]\ntype = buzzer\npin = D9\nwav = out.wav\n"
+                        "[device.env]\ntype = bme280\n"
+                        "[device.btn]\ntype = button\npin = D2\nbounce = 5ms\n", err, sizeof err);
+    if (!b) hxtests_note("%s", err);
+    HXREQUIRE(b != NULL);
+    hxe_board_dev *env = hxe_board_dev_get(b, "env"), *btn = hxe_board_dev_get(b, "btn");
+    HXREQUIRE(env && btn);
+    hxe_board_run(b, HXE_MS(30));
+    env->bme.regs[0xF5] = 0;
+    hxe_i2c_start(&b->chip->twi.bus, 0x76, false, b->sched.now);         /* normal mode, by hand */
+    hxe_i2c_write(&b->chip->twi.bus, 0xF4, b->sched.now);
+    hxe_i2c_write(&b->chip->twi.bus, 0x27, b->sched.now);
+    hxe_i2c_stop(&b->chip->twi.bus, b->sched.now);
+    hxe_button_set(&btn->btn, true);
+    hxe_board_run(b, HXE_MS(31));
+    HXCHECK(hxe_event_pending(&env->bme.ev));
+    HXCHECK(hxe_event_pending(&btn->btn.ev));
+    HXCHECK(hxe_event_pending(&hxe_board_dev_get(b, "bz")->bz.ev));
+    hxe_board_free(b);                                                   /* ASan watches */
+}
+
 HXTESTS_MAIN()

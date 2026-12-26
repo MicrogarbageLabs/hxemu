@@ -297,6 +297,7 @@ static int build_device(hxe_board *b, hxe_ini_section *s, char *err, size_t errl
         else if (!strncmp(p, "PC", 2) && p[2] >= '0' && p[2] <= '5' && !p[3]) ch = p[2] - '0';
         if (ch < 0) return fail(err, errlen, "%s:%d: %s isn't an ADC input (A0-A5, ADC6, ADC7)", AT(s, pk), pk->value);
         d->channel = ch;
+        if (ch < 6) d->net = &b->chip->portc.net[ch];         /* ADC0-5 are PC0-5; ADC6, 7 have no port pin */
         hxe_param_set(&d->p[0], 0.0);
         if ((k = hxe_ini_key_get(s, "volts"))) {
             if (parse_double(k->value, &v)) return fail(err, errlen, "%s:%d: volts: a number", AT(s, k));
@@ -685,8 +686,11 @@ int hxe_board_close(hxe_board *b, char *err, size_t errlen) {
 
 void hxe_board_free(hxe_board *b) {
     if (!b) return;
-    /* no events are cancelled one by one: a board that failed to build has
-       devices whose events were never set up, and the scheduler goes whole */
+    /* the scheduler first, while every event in it is alive (devices' and the
+       chip's): after it, nothing is queued and cancelling is harmless. Events
+       are never cancelled one by one here: a board that failed to build has
+       devices whose events were never set up. */
+    hxe_sched_free(&b->sched);
     for (int i = 0; i < b->ndevs; i++) {
         hxe_board_dev *d = b->devs[i];
         if (d->type == HXE_DEV_BUZZER && d->wav.f) hxe_wav_close(&d->wav);
@@ -697,7 +701,6 @@ void hxe_board_free(hxe_board *b) {
     for (int i = 0; i < b->nstim; i++) free(b->stim[i].text);
     free(b->stim);
     hxe_m328p_destroy(b->chip);
-    hxe_sched_free(&b->sched);
     free(b->eeprom_path);
     hxe_ini_free(&b->ini);
     free(b);

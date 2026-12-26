@@ -7,6 +7,8 @@
 #   hxide test san -t lib               the suites under the address and UB sanitizers
 #   hxide build release -t hxemu-run    dist/hxemu-run/release/hxemu-run: the emulator, no window
 #   hxide build release -t hxemu-dap    dist/hxemu-dap/release/hxemu-dap: the debug adapter (HXIDE_LLDB_DAP)
+#   hxide build release -t hxemu        dist/hxemu/release/hxemu: the window (hxui on X11, sound through hxmix on ALSA)
+#   hxide build -t hxemu-null           the window on hxui's null platform and hxmix's null output, for CI's --selftest
 #   fw/build.sh                         the test firmware (clang --target=avr) into tests/fw/
 #
 # The core is a library (src/): the scheduler, address spaces and wires
@@ -41,3 +43,23 @@ name    = hxemu-dap
 kind    = exe
 main    = tools/hxemu_dap.c
 exclude = !tools/hxemu_dap.c tests/
+
+[target hxemu]                       # the window: hxui (X11) and hxmix (ALSA), from their release packages in deps/
+name    = hxemu
+kind    = exe
+main    = tools/hxemu.c
+exclude = !tools/hxemu.c tests/
+incdir  = deps/hxui-linux-x86_64/include deps/hxmix-linux-x86_64/include
+ldflags = deps/hxui-linux-x86_64/libhxui-audio.a deps/hxui-linux-x86_64/libhxui-x11.a   # after the objects
+ldflags = deps/hxmix-linux-x86_64/libhxmix-out-alsa.a deps/hxmix-linux-x86_64/libhxmix.a
+libs    = dl pthread m
+
+[target hxemu-null]                  # the same window drawn nowhere and silent, for --selftest in CI
+name    = hxemu-null
+kind    = exe
+main    = tools/hxemu.c
+exclude = !tools/hxemu.c tests/
+incdir  = deps/hxui-linux-x86_64/include deps/hxmix-linux-x86_64/include
+ldflags = deps/hxui-linux-x86_64/libhxui-audio.a deps/hxui-linux-x86_64/libhxui-null.a
+ldflags = deps/hxmix-linux-x86_64/libhxmix-out-null.a deps/hxmix-linux-x86_64/libhxmix.a
+libs    = pthread m

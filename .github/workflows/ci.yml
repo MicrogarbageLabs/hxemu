@@ -45,6 +45,15 @@ jobs:
           echo "$out" | grep -q '^P 3 '
           echo "$out" | grep -q ' L on$'
           dist/hxemu-run/release/hxemu-run --board boards/uno_bme280.cfg < /dev/null | grep -q '^ID 60$'
+      - name: The window (hxui and hxmix from their releases), self-tested on hxui's null platform
+        run: |
+          ci/get-hxui.sh
+          ci/get-hxmix.sh
+          hxide build release -t hxemu
+          hxide build release -t hxemu-null
+          dist/hxemu-null/release/hxemu-null --selftest --board boards/uno_button.cfg
+          dist/hxemu-null/release/hxemu-null --selftest --realtime --time 600ms --board boards/uno_tone.cfg 2>&1 | tee selftest.txt
+          grep -q ' 0 underruns' selftest.txt
       - name: Debug a session through hxemu-dap
         run: |
           hxide build release -t hxemu-dap

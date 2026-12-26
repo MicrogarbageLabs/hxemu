@@ -388,6 +388,21 @@ generated register tables:
 - **Time**: run, pause, step, a speed control (real time, a multiple
   of it, or as fast as possible), and the stimulus timeline.
 
+Built in milestone 1 (`tools/hxemu.c`): the chip with every pin lit by
+its level, a card per part (LEDs glowing with their PWM brightness,
+buttons pressed with the pointer, a BME280 with its readings and a
+temperature you nudge, an analog input as a slider, a buzzer with its
+pitch, pull-ups, probes), each card's colour on the pin it's wired to;
+USART0's console, typed into when focused; the CPU and every named I/O
+register, a changed value lit for a moment; run, pause, reset, real time
+or full speed. Buzzers play through hxmix (one stream lane each), and in
+real time the sound card's clock leads, keeping the streams about 80 ms
+ahead. `--selftest` and `--screenshot` run it with no one at the
+keyboard (a build on hxui's null platform runs the self-test in CI). Not
+yet: displays, the logic analyser and scope, stepping, the stimulus
+timeline, and the simulation on a thread of its own: for now it runs on
+the UI's thread, at most 12 ms of wall time a frame.
+
 Rules that keep this from breaking the simulation:
 
 - **The UI runs on its own thread and never blocks the simulation.**

@@ -41,6 +41,10 @@ the whole design and the roadmap). Working now:
   as INI) and stimulus files (button presses, ramps and sine waves on
   sensors and ADC pins, pin drives, serial input, resets, at set times);
   see `boards/`;
+- `hxemu`: the window (hxui on X11). The chip's pins lit by level, a
+  card for each part (click a button, drag a slider, watch an LED's PWM
+  brightness), USART0's console to type into, every register live, and
+  the buzzer playing through the speakers by way of hxmix;
 - `hxemu-run`: a board file or firmware (Intel HEX or ELF) on the command line, USART0
   on stdin and stdout, pin traces, fixed voltages on ADC inputs, the
   EEPROM kept in a file between runs, a BME280 on the TWI bus, a buzzer
@@ -54,15 +58,18 @@ the whole design and the roadmap). Working now:
 
 Not yet: TWI slave mode, the analog comparator, the clock prescaler,
 power-down and the other deep sleep modes, more device models,
-several chips on one board, the window and live sound through hxmix,
-a GDB server.
+several chips on one board, displays and the logic analyser in the
+window, a Windows build of the window, a GDB server.
 
 ```sh
 ci/get-hxci.sh                                  # the tests' header, from hxci's release
+ci/get-hxui.sh; ci/get-hxmix.sh                 # the window's and the sound's libraries, from their releases
 hxide test -t lib                               # every suite
 hxide build release -t hxemu-run
 dist/hxemu-run/release/hxemu-run --trace D13 tests/fw/blink.hex
 dist/hxemu-run/release/hxemu-run --board boards/uno_button.cfg
+hxide build release -t hxemu
+dist/hxemu/release/hxemu --board boards/uno_button.cfg            # the window
 dist/hxemu-run/release/hxemu-run --analog A0=1.25 tests/fw/adc.hex
 dist/hxemu-run/release/hxemu-run --bme280 21.5,100000,50 tests/fw/bme280.hex
 dist/hxemu-run/release/hxemu-run --buzzer D9 --wav tone.wav tests/fw/tone.hex
