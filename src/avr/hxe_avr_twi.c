@@ -169,7 +169,7 @@ void hxe_avr_twi_ack(hxe_avr_twi *w, int vec) { (void)w; (void)vec; }   /* TWINT
 void hxe_avr_twi_init(hxe_avr_twi *w, hxe_avr *cpu, hxe_space *data, uint16_t twbr, int vec,
                       const hxe_net *sda, const hxe_net *scl) {
     *w = (hxe_avr_twi){ .cpu = cpu, .sched = cpu->sched, .vec = vec, .sda = sda, .scl = scl,
-                        .twsr = ST_NONE, .twar = 0xFE, .next_data = -1 };
+                        .twsr = ST_NONE, .twar = 0xFE, .twdr = 0xFF, .next_data = -1 };
     w->bus.name = "TWI";
     hxe_event_init(&w->done, on_done, w);
     hxe_space_map_io(data, twbr + R_TWBR,  "TWBR",  twi_read, twi_write, w, R_TWBR);
@@ -178,4 +178,14 @@ void hxe_avr_twi_init(hxe_avr_twi *w, hxe_avr *cpu, hxe_space *data, uint16_t tw
     hxe_space_map_io(data, twbr + R_TWDR,  "TWDR",  twi_read, twi_write, w, R_TWDR);
     hxe_space_map_io(data, twbr + R_TWCR,  "TWCR",  twi_read, twi_write, w, R_TWCR);
     hxe_space_map_io(data, twbr + R_TWAMR, "TWAMR", twi_read, twi_write, w, R_TWAMR);
+}
+
+void hxe_avr_twi_reset(hxe_avr_twi *w) {
+    hxe_sched_cancel(w->sched, &w->done);
+    if (w->state != TWI_IDLE) hxe_i2c_stop(&w->bus, hxe_sched_now(w->sched));
+    w->twbr = 0; w->twsr = ST_NONE; w->twar = 0xFE; w->twdr = 0xFF; w->twcr = 0; w->twamr = 0;
+    w->state = TWI_IDLE;
+    w->busy = w->stopping = false;
+    w->next_data = -1;
+    irqs(w);
 }

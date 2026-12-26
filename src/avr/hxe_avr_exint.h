@@ -39,5 +39,6 @@ void hxe_avr_exint_init(hxe_avr_exint *x, hxe_avr *cpu, hxe_space *data,
                         hxe_avr_port *int0_port, int int0_bit, hxe_avr_port *int1_port, int int1_bit,
                         int vec_int0, int vec_pcint0);
 void hxe_avr_exint_ack(hxe_avr_exint *x, int vec);
+void hxe_avr_exint_reset(hxe_avr_exint *x);
 
 #endif

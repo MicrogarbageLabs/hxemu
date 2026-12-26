@@ -113,6 +113,7 @@ struct hxe_avr {
     hxe_avr_frame *shadow;   /* the shadow call stack, when enabled (hxe_avr_shadow) */
     int       depth;         /* its entries; may pass HXE_AVR_SHADOW_MAX (the deepest are then not kept) */
     hxe_avr_hooks hooks;
+    int       stall;         /* cycles a peripheral adds to the current instruction (EEPROM access) */
     hxe_access acc;
     unsigned  illegal_reported;
 };
@@ -121,6 +122,7 @@ struct hxe_avr {
  * core maps R0-R31, SREG (0x5F) and SP (0x5D, 0x5E) into data. */
 void hxe_avr_init(hxe_avr *c, const hxe_avr_variant *v, const uint8_t *flash, uint32_t flash_size,
                   hxe_space *data, uint16_t ramend, hxe_sched *s, uint64_t hz);
+/* registers, SREG, SP, PC; SRAM and breakpoints are kept, as on the chip and a debugger */
 void hxe_avr_reset(hxe_avr *c, uint16_t ramend);
 void hxe_avr_set_clock(hxe_avr *c, uint64_t hz);
 

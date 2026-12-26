@@ -4,8 +4,8 @@
  * Modelled so far: ports B, C and D; external and pin-change interrupts;
  * Timer0, Timer1 and Timer2 (synchronous; Timer2's 32 kHz crystal mode and
  * Timer1's input capture pin not yet); USART0; SPI; TWI as master; the ADC;
- * sleep (every mode acts as idle); MCUCR.PUD; the general-purpose I/O
- * registers. The other
+ * the watchdog; the EEPROM; resets (power-on, external, watchdog); sleep
+ * (every mode acts as idle); MCUCR.PUD; the general-purpose I/O registers. The other
  * peripherals' registers exist and keep what is written, and the first access
  * to each says that peripheral isn't modelled yet, so firmware runs and the
  * gap is visible. An address with no register behind it is reported too. */
@@ -14,12 +14,14 @@
 
 #include "avr/hxe_avr.h"
 #include "avr/hxe_avr_adc.h"
+#include "avr/hxe_avr_eeprom.h"
 #include "avr/hxe_avr_exint.h"
 #include "avr/hxe_avr_port.h"
 #include "avr/hxe_avr_spi.h"
 #include "avr/hxe_avr_twi.h"
 #include "avr/hxe_avr_timer.h"
 #include "avr/hxe_avr_usart.h"
+#include "avr/hxe_avr_wdt.h"
 
 #define HXE_M328P_FLASH  32768
 #define HXE_M328P_SRAM   2048
@@ -48,6 +50,8 @@ typedef struct hxe_m328p {
     hxe_avr_adc    adc;
     hxe_avr_spi    spi;            /* devices go on spi.bus */
     hxe_avr_twi    twi;            /* devices go on twi.bus */
+    hxe_avr_wdt    wdt;
+    hxe_avr_eeprom ee;             /* over eeprom[] */
     bool           pud;
     uint8_t        smcr, mcucr, mcusr;
     uint8_t        store[0x100];     /* registers of peripherals not modelled yet */
@@ -56,7 +60,13 @@ typedef struct hxe_m328p {
 
 hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz);
 void       hxe_m328p_destroy(hxe_m328p *m);
-void       hxe_m328p_reset(hxe_m328p *m);        /* power-on reset */
+/* MCUSR's reset flags */
+enum { HXE_M328P_PORF = 1, HXE_M328P_EXTRF = 2, HXE_M328P_BORF = 4, HXE_M328P_WDRF = 8 };
+/* a reset: every register to its reset value and the CPU to address 0, with
+ * cause's flag set in MCUSR (power-on clears the others). SRAM, the EEPROM, the
+ * pins' wiring and the devices on the buses stay. The fuses' start-up delay
+ * isn't applied: the CPU starts at once. */
+void       hxe_m328p_reset(hxe_m328p *m, uint8_t cause);
 /* a pin by its name: "PB5", or the Arduino Uno's "D13", "A0" */
 hxe_net   *hxe_m328p_pin(hxe_m328p *m, const char *name);
 const char *hxe_m328p_reg_name(uint16_t addr);  /* NULL if none */

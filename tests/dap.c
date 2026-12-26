@@ -10,7 +10,7 @@
 #include "debug/hxe_json.h"
 #include "fw_debug.h"
 
-#define SLEEP_LINE 124        /* sleep_cpu() in fw/m328p.h, inlined into main */
+#define SLEEP_LINE FW_SLEEP_LINE   /* sleep_cpu() in fw/m328p.h, inlined into main (fw/build.sh finds it) */
 
 #include <stdio.h>
 #include <stdlib.h>

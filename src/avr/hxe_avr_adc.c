@@ -172,3 +172,12 @@ void hxe_avr_adc_init(hxe_avr_adc *a, hxe_avr *cpu, hxe_space *data, uint16_t ad
     hxe_space_map_io(data, adcl + R_ADMUX,  "ADMUX",  adc_read, adc_write, a, R_ADMUX);
     hxe_space_map_io(data, adcl + R_DIDR0,  "DIDR0",  adc_read, adc_write, a, R_DIDR0);
 }
+
+void hxe_avr_adc_reset(hxe_avr_adc *a) {
+    hxe_sched_cancel(a->sched, &a->ev);
+    a->admux = a->adcsra = a->adcsrb = a->didr0 = 0;
+    a->result = 0;
+    a->held = false;
+    a->phase = ADC_IDLE;
+    irqs(a);
+}

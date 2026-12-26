@@ -48,6 +48,8 @@ void hxe_avr_reset(hxe_avr *c, uint16_t ramend) {
     c->irq_hold = false;
     c->state = HXE_AVR_RUNNING;
     c->stop = HXE_AVR_STOP_NONE;
+    c->depth = 0;
+    c->stall = 0;
 }
 
 void hxe_avr_init(hxe_avr *c, const hxe_avr_variant *v, const uint8_t *flash, uint32_t flash_size,
@@ -547,7 +549,10 @@ int hxe_avr_step(hxe_avr *c) {
     if (c->irq_pending && (c->sreg & HXE_SREG_I) && !hold) return take_irq(c);
     if (c->state != HXE_AVR_RUNNING) return 0;
     c->instructions++;
-    return exec(c);
+    int n = exec(c);
+    n += c->stall;
+    c->stall = 0;
+    return n;
 }
 
 hxe_time hxe_avr_run(void *ctx, hxe_time start, hxe_time end) {

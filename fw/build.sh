@@ -44,4 +44,6 @@ for path in sys.argv[1:]:
         print("    " + ", ".join("0x%02X" % b for b in data[i:i + 16]) + ",")
     print("};")
 PY
+# where sleep_cpu() is, for the debugger test that stops inside it (inlined into main)
+echo "#define FW_SLEEP_LINE $(grep -n 'void sleep_cpu' fw/m328p.h | cut -d: -f1)" >> tests/fw_debug.h
 echo "built: ${names[*]}"

@@ -401,3 +401,18 @@ void hxe_avr_timer16_init(hxe_avr_timer *t, int n, hxe_avr *cpu, hxe_space *data
     map(t, data, tifr,       R_TIFR,  "TIFR%d", n);
     attach_pins(t);
 }
+
+void hxe_avr_timer_reset(hxe_avr_timer *t) {
+    hxe_sched_cancel(t->sched, &t->ev);
+    t->tccra = t->tccrb = t->timsk = t->tifr = 0;
+    t->ocr[0] = t->ocr[1] = t->ocr_buf[0] = t->ocr_buf[1] = t->icr = t->count = 0;
+    t->temp = 0;
+    t->dir = 1;
+    t->period = 0;
+    t->edge = 0;
+    irqs(t);
+    for (int u = 0; u < 2; u++) {
+        t->oc[u] = false;
+        if (t->oc_port[u]) hxe_avr_port_refresh(t->oc_port[u], t->oc_bit[u]);
+    }
+}

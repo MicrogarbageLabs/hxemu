@@ -23,6 +23,10 @@
 #define EIFR   REG8(0x3C)
 #define EIMSK  REG8(0x3D)
 #define GPIOR0 REG8(0x3E)
+#define EECR   REG8(0x3F)
+#define EEDR   REG8(0x40)
+#define EEARL  REG8(0x41)
+#define EEARH  REG8(0x42)
 #define TCCR0A REG8(0x44)
 #define TCCR0B REG8(0x45)
 #define TCNT0  REG8(0x46)
@@ -36,6 +40,7 @@
 #define SMCR   REG8(0x53)
 #define MCUSR  REG8(0x54)
 #define MCUCR  REG8(0x55)
+#define WDTCSR REG8(0x60)
 #define PCICR  REG8(0x68)
 #define EICRA  REG8(0x69)
 #define PCMSK0 REG8(0x6B)
@@ -106,21 +111,32 @@
 #define TWSTA  5
 #define TWSTO  4
 #define TWEN   2
+#define WDIF   7
+#define WDIE   6
+#define WDCE   4
+#define WDE    3
+#define EERIE  3
+#define EEMPE  2
+#define EEPE   1
+#define EERE   0
 
 /* vectors */
 #define INT0_vect         1
 #define INT1_vect         2
 #define PCINT0_vect       3
+#define WDT_vect          6
 #define TIMER0_COMPA_vect 14
 #define TIMER0_OVF_vect   16
 #define USART_RX_vect     18
 #define ADC_vect          21
+#define EE_READY_vect     22
 
 #define ISR_(n) void __vector_##n(void) __attribute__((signal, used)); void __vector_##n(void)
 #define ISR(n)  ISR_(n)
 
 static inline void sei(void) { __asm__ volatile("sei" ::: "memory"); }
 static inline void cli(void) { __asm__ volatile("cli" ::: "memory"); }
+static inline void wdr(void) { __asm__ volatile("wdr" ::: "memory"); }
 static inline void sleep_cpu(void) { __asm__ volatile("sleep" ::: "memory"); }
 
 /* USART0 at 1 Mbaud (16 MHz, U2X, UBRR 1: exact), transmit only */

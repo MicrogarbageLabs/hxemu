@@ -41,6 +41,7 @@ typedef struct hxe_avr_twi {
 void hxe_avr_twi_init(hxe_avr_twi *w, hxe_avr *cpu, hxe_space *data, uint16_t twbr, int vec,
                       const hxe_net *sda, const hxe_net *scl);
 void hxe_avr_twi_ack(hxe_avr_twi *w, int vec);
+void hxe_avr_twi_reset(hxe_avr_twi *w);          /* lets go of the bus; its devices stay */
 hxe_time hxe_avr_twi_scl_period(const hxe_avr_twi *w);
 
 #endif

@@ -40,6 +40,7 @@ typedef struct hxe_avr_spi {
 void hxe_avr_spi_init(hxe_avr_spi *s, hxe_avr *cpu, hxe_space *data, uint16_t spcr, int vec,
                       hxe_avr_port *ss_port, int ss_bit);
 void hxe_avr_spi_ack(hxe_avr_spi *s, int vec);
+void hxe_avr_spi_reset(hxe_avr_spi *s);          /* registers only: the bus's devices stay */
 hxe_time hxe_avr_spi_sck_period(const hxe_avr_spi *s);
 
 #endif

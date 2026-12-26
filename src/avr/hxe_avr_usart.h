@@ -42,5 +42,6 @@ void hxe_avr_usart_init(hxe_avr_usart *u, const char *name, hxe_avr *cpu, hxe_sp
                         uint16_t ucsra, int vec_rx, int vec_udre, int vec_tx);
 void hxe_avr_usart_ack(hxe_avr_usart *u, int vec);
 hxe_time hxe_avr_usart_bit_time(const hxe_avr_usart *u);
+void hxe_avr_usart_reset(hxe_avr_usart *u);       /* a frame being sent is cut off */
 
 #endif

@@ -13,14 +13,14 @@ static const struct { uint16_t addr; const char *name; const char *unit; } regs[
     { 0x35, "TIFR0", 0 }, { 0x36, "TIFR1", 0 }, { 0x37, "TIFR2", 0 },
     { 0x3B, "PCIFR", 0 }, { 0x3C, "EIFR", 0 },
     { 0x3D, "EIMSK", 0 }, { 0x3E, "GPIOR0", 0 },
-    { 0x3F, "EECR", "the EEPROM" }, { 0x40, "EEDR", "the EEPROM" }, { 0x41, "EEARL", "the EEPROM" },
-    { 0x42, "EEARH", "the EEPROM" }, { 0x43, "GTCCR", "the prescaler reset" },
+    { 0x3F, "EECR", 0 }, { 0x40, "EEDR", 0 }, { 0x41, "EEARL", 0 },
+    { 0x42, "EEARH", 0 }, { 0x43, "GTCCR", "the prescaler reset" },
     { 0x44, "TCCR0A", 0 }, { 0x45, "TCCR0B", 0 }, { 0x46, "TCNT0", 0 }, { 0x47, "OCR0A", 0 }, { 0x48, "OCR0B", 0 },
     { 0x4A, "GPIOR1", 0 }, { 0x4B, "GPIOR2", 0 },
     { 0x4C, "SPCR", 0 }, { 0x4D, "SPSR", 0 }, { 0x4E, "SPDR", 0 },
     { 0x50, "ACSR", "the analog comparator" }, { 0x53, "SMCR", 0 }, { 0x54, "MCUSR", 0 }, { 0x55, "MCUCR", 0 },
     { 0x57, "SPMCSR", "self-programming" }, { 0x5D, "SPL", 0 }, { 0x5E, "SPH", 0 }, { 0x5F, "SREG", 0 },
-    { 0x60, "WDTCSR", "the watchdog" }, { 0x61, "CLKPR", "the clock prescaler" },
+    { 0x60, "WDTCSR", 0 }, { 0x61, "CLKPR", "the clock prescaler" },
     { 0x64, "PRR", "power reduction" }, { 0x66, "OSCCAL", 0 },
     { 0x68, "PCICR", 0 }, { 0x69, "EICRA", 0 },
     { 0x6B, "PCMSK0", 0 }, { 0x6C, "PCMSK1", 0 },
@@ -115,6 +115,9 @@ static void sys_write(void *dev, unsigned reg, uint8_t v, const hxe_access *a) {
     }
 }
 
+static void on_wdr(void *ctx, hxe_avr *c) { (void)c; hxe_avr_wdt_wdr(&((hxe_m328p *)ctx)->wdt); }
+static void wdt_reset(void *ctx) { hxe_m328p_reset(ctx, HXE_M328P_WDRF); }
+
 static bool on_sleep(void *ctx, hxe_avr *c) {
     (void)c;
     hxe_m328p *m = ctx;
@@ -132,6 +135,7 @@ static void on_ack(void *ctx, hxe_avr *c, int vec) {
     hxe_avr_adc_ack(&m->adc, vec);
     hxe_avr_spi_ack(&m->spi, vec);
     hxe_avr_twi_ack(&m->twi, vec);
+    hxe_avr_wdt_ack(&m->wdt, vec);
 }
 
 /* the ADC's auto trigger sources: INT0 and the timers' flags, on their rising edges */
@@ -162,7 +166,7 @@ hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
         hxe_space_map_io(&m->data, regs[i].addr, regs[i].name, store_read, store_write, m, regs[i].addr);
 
     hxe_avr_init(&m->cpu, &hxe_avr_avr5, m->flash, sizeof m->flash, &m->data, HXE_M328P_RAMEND, s, hz);
-    m->cpu.hooks = (hxe_avr_hooks){ .sleep = on_sleep, .irq_ack = on_ack, .ctx = m };
+    m->cpu.hooks = (hxe_avr_hooks){ .sleep = on_sleep, .wdr = on_wdr, .irq_ack = on_ack, .ctx = m };
 
     hxe_avr_port_init(&m->portb, 'B', &m->data, 0x23, s, &m->pud);
     hxe_avr_port_init(&m->portc, 'C', &m->data, 0x26, s, &m->pud);
@@ -187,6 +191,8 @@ hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
     hxe_avr_spi_init(&m->spi, &m->cpu, &m->data, 0x4C, HXE_M328P_SPI_STC, &m->portb, 2);   /* SS = PB2 */
     hxe_avr_twi_init(&m->twi, &m->cpu, &m->data, 0xB8, HXE_M328P_TWI,
                      &m->portc.net[4], &m->portc.net[5]);   /* SDA = PC4, SCL = PC5 */
+    hxe_avr_wdt_init(&m->wdt, &m->cpu, &m->data, 0x60, HXE_M328P_WDT, &m->mcusr, wdt_reset, m);
+    hxe_avr_eeprom_init(&m->ee, &m->cpu, &m->data, 0x3F, HXE_M328P_EE_READY, m->eeprom, HXE_M328P_EEPROM);
     m->exint.on_int0 = trig_int0;
     m->exint.on_int0_ctx = m;
     m->timer0.on_flags = trig_timer0;
@@ -201,7 +207,25 @@ hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
     return m;
 }
 
-void hxe_m328p_reset(hxe_m328p *m) {
+void hxe_m328p_reset(hxe_m328p *m, uint8_t cause) {
+    m->mcusr = cause == HXE_M328P_PORF ? HXE_M328P_PORF : (uint8_t)(m->mcusr | cause);
+    m->smcr = m->mcucr = 0;
+    m->pud = false;
+    memset(m->store, 0, sizeof m->store);
+    m->store[0x66] = 0x80;
+    hxe_avr_port_reset(&m->portb);
+    hxe_avr_port_reset(&m->portc);
+    hxe_avr_port_reset(&m->portd);
+    hxe_avr_timer_reset(&m->timer0);
+    hxe_avr_timer_reset(&m->timer1);
+    hxe_avr_timer_reset(&m->timer2);
+    hxe_avr_usart_reset(&m->usart0);
+    hxe_avr_exint_reset(&m->exint);
+    hxe_avr_adc_reset(&m->adc);
+    hxe_avr_spi_reset(&m->spi);
+    hxe_avr_twi_reset(&m->twi);
+    hxe_avr_eeprom_reset(&m->ee);
+    hxe_avr_wdt_reset(&m->wdt);
     hxe_avr_reset(&m->cpu, HXE_M328P_RAMEND);
 }
 
@@ -214,6 +238,8 @@ void hxe_m328p_destroy(hxe_m328p *m) {
     hxe_sched_cancel(m->sched, &m->adc.ev);
     hxe_sched_cancel(m->sched, &m->spi.done);
     hxe_sched_cancel(m->sched, &m->twi.done);
+    hxe_sched_cancel(m->sched, &m->wdt.ev);
+    hxe_sched_cancel(m->sched, &m->ee.done);
     free(m->cpu.bp);
     free(m->cpu.shadow);
     hxe_space_free(&m->data);

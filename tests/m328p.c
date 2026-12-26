@@ -233,13 +233,13 @@ static void capture(void *ctx, hxe_log_level lvl, const char *msg) {
 }
 
 HXTEST(unmodelled_register_is_reported_once) {
-    /* LDI r16, 1; STS 0x41 (EEARL), r16; STS 0x41, r16; LDS r17, 0x41; BREAK */
+    /* LDI r16, 1; STS 0x50 (ACSR), r16; STS 0x50, r16; LDS r17, 0x50; BREAK */
     static const char prog[] =
-        ":10000000" "01E0" "0093" "4100" "0093" "4100" "1091" "4100" "9895" "XX\n";
+        ":10000000" "01E0" "0093" "5000" "0093" "5000" "1091" "5000" "9895" "XX\n";
     char hex[64];
     /* fill in the checksum */
     unsigned sum = 0x10;
-    const uint8_t bytes[16] = { 0x01, 0xE0, 0x00, 0x93, 0x41, 0x00, 0x00, 0x93, 0x41, 0x00, 0x10, 0x91, 0x41, 0x00, 0x98, 0x95 };
+    const uint8_t bytes[16] = { 0x01, 0xE0, 0x00, 0x93, 0x50, 0x00, 0x00, 0x93, 0x50, 0x00, 0x10, 0x91, 0x50, 0x00, 0x98, 0x95 };
     for (int i = 0; i < 16; i++) sum += bytes[i];
     snprintf(hex, sizeof hex, "%.41s%02X\n:00000001FF\n", prog, (unsigned)(-sum & 0xFF));
     logged[0] = 0;
@@ -248,9 +248,9 @@ HXTEST(unmodelled_register_is_reported_once) {
     HXCHECK(run_to_break(HXE_MS(1)));
     hxe_log_set(NULL, NULL);
     HXCHECK_EQ_INT(m->cpu.r[17], 1);            /* it kept what was written */
-    HXREQUIRE(strstr(logged, "EEARL") != NULL);
-    HXCHECK(strstr(logged, "the EEPROM") != NULL);
-    HXCHECK(strstr(strstr(logged, "EEARL") + 1, "EEARL") == NULL);    /* once, for three accesses */
+    HXREQUIRE(strstr(logged, "ACSR") != NULL);
+    HXCHECK(strstr(logged, "the analog comparator") != NULL);
+    HXCHECK(strstr(strstr(logged, "ACSR") + 1, "ACSR") == NULL);    /* once, for three accesses */
 }
 
 HXTESTS_MAIN()

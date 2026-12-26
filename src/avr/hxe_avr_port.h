@@ -39,5 +39,6 @@ void hxe_avr_port_override(hxe_avr_port *p, int bit, hxe_avr_pin_override fn, vo
 void hxe_avr_port_refresh(hxe_avr_port *p, int bit);
 void hxe_avr_port_refresh_all(hxe_avr_port *p);
 uint8_t hxe_avr_port_pins(const hxe_avr_port *p);   /* what PINx reads */
+void hxe_avr_port_reset(hxe_avr_port *p);           /* DDR and PORT to 0: every pin an input, floating */
 
 #endif

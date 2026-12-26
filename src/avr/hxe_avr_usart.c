@@ -159,3 +159,11 @@ void hxe_avr_usart_init(hxe_avr_usart *u, const char *name, hxe_avr *cpu, hxe_sp
     hxe_space_map_io(data, ucsra + R_UBRRH, "UBRR0H", us_read, us_write, u, R_UBRRH);
     hxe_space_map_io(data, ucsra + R_UDR,   "UDR0",   us_read, us_write, u, R_UDR);
 }
+
+void hxe_avr_usart_reset(hxe_avr_usart *u) {
+    hxe_sched_cancel(u->sched, &u->tx_done);
+    u->ucsra = UDRE; u->ucsrb = 0; u->ucsrc = 0x06; u->ubrr = 0;
+    u->tx_busy = u->tx_full = false;
+    u->nfifo = 0;
+    irqs(u);
+}

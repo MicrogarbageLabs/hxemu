@@ -75,5 +75,6 @@ void hxe_avr_timer16_init(hxe_avr_timer *t, int n, hxe_avr *cpu, hxe_space *data
                           hxe_avr_port *oca_port, int oca_bit, hxe_avr_port *ocb_port, int ocb_bit);
 void     hxe_avr_timer_ack(hxe_avr_timer *t, int vec);      /* the CPU took one of its vectors */
 uint16_t hxe_avr_timer_count(hxe_avr_timer *t);             /* TCNT now (debugger view) */
+void     hxe_avr_timer_reset(hxe_avr_timer *t);
 
 #endif

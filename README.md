@@ -27,12 +27,14 @@ the whole design and the roadmap). Working now:
   interrupts, Timer0, Timer1 and Timer2 (all their modes, compare outputs
   on their pins), USART0, SPI (master and slave), TWI (I2C master), the
   ADC (datasheet timing, auto triggers, the temperature sensor and
-  bandgap) and sleep. Its other peripherals' registers keep what's
+  bandgap), the watchdog (its timed sequence and the WDRF reset loop),
+  the EEPROM (write timing and modes), resets that set MCUSR, and sleep. Its other peripherals' registers keep what's
   written and say on first use that they aren't modelled yet;
 - SPI and I2C buses that device models attach to, and analog inputs a
   model can drive as a function of time;
 - `hxemu-run`: firmware (Intel HEX or ELF) on the command line, USART0
-  on stdin and stdout, pin traces, fixed voltages on ADC inputs;
+  on stdin and stdout, pin traces, fixed voltages on ADC inputs, the
+  EEPROM kept in a file between runs;
 - `hxemu-dap`: hxemu as a debug adapter (the Debug Adapter Protocol),
   so hxide's debugger (`HXIDE_LLDB_DAP=path/to/hxemu-dap`, the project's
   program the firmware ELF) or VS Code debugs the firmware: source-line
@@ -40,8 +42,8 @@ the whole design and the roadmap). Working now:
   registers, every I/O register by name, globals, and USART0 in the
   output pane. Locals need `.debug_info`, which isn't read yet.
 
-Not yet: the watchdog, the EEPROM, TWI slave mode, the analog
-comparator, device models (LED, button, BME280, buzzer), stimulus files,
+Not yet: TWI slave mode, the analog comparator, the clock prescaler,
+power-down and the other deep sleep modes, device models (LED, button, BME280, buzzer), stimulus files,
 the window and sound, a GDB server.
 
 ```sh

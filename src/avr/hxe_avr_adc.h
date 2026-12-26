@@ -55,6 +55,7 @@ typedef struct hxe_avr_adc {
 void hxe_avr_adc_init(hxe_avr_adc *a, hxe_avr *cpu, hxe_space *data, uint16_t adcl, int vec,
                       const hxe_net *pins[8]);
 void hxe_avr_adc_ack(hxe_avr_adc *a, int vec);
+void hxe_avr_adc_reset(hxe_avr_adc *a);          /* registers only: the board's inputs stay */
 void hxe_avr_adc_set_volts(hxe_avr_adc *a, int ch, double volts);
 void hxe_avr_adc_set_source(hxe_avr_adc *a, int ch, hxe_analog_fn fn, void *ctx);
 /* auto trigger sources (ADCSRB.ADTS): 2 INT0, 3 Timer0 compare A, 4 Timer0

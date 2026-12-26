@@ -82,3 +82,8 @@ void hxe_avr_port_init(hxe_avr_port *p, char letter, hxe_space *data, uint16_t p
     hxe_space_map_io(data, pin_addr + 1, rn[k][1], port_read, port_write, p, REG_DDR);
     hxe_space_map_io(data, pin_addr + 2, rn[k][2], port_read, port_write, p, REG_PORT);
 }
+
+void hxe_avr_port_reset(hxe_avr_port *p) {
+    p->ddr = p->port = 0;
+    hxe_avr_port_refresh_all(p);
+}

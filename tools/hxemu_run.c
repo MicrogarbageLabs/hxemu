@@ -11,12 +11,14 @@
  *     --analog CH=V     a fixed voltage on an ADC input (A0=2.5, ADC7=1.2); repeatable
  *     --avcc V          AVcc, the ADC's default reference (5 by default)
  *     --aref V          what's on the AREF pin (nothing by default)
+ *     --eeprom FILE     the EEPROM's contents: read at the start if FILE exists,
+ *                       written back at the end if the firmware changed them
  *     --realtime        keep simulated time with the wall clock (else as fast as it goes)
  *     --stats           print the run's figures at the end
  *     -q, --quiet       no warnings from the emulator
  *
- * Exits 0 when the run ends (time up, or the firmware's BREAK), 2 on bad
- * arguments or firmware that won't load. */
+ * Exits 0 when the run ends (time up, or the firmware's BREAK), 1 if the
+ * EEPROM file can't be written, 2 on bad arguments or firmware that won't load. */
 #define _POSIX_C_SOURCE 200809L   /* nanosleep, select, read */
 #include "core/hxe_load.h"
 #include "core/hxe_log.h"
@@ -36,6 +38,7 @@
 static void usage(void) {
     fputs("usage: hxemu-run [--mcu atmega328p] [--clock 16MHz] [--time T] [--uart0 stdio|none]\n"
           "                 [--trace PIN]... [--analog A0=2.5]... [--avcc V] [--aref V]\n"
+          "                 [--eeprom FILE]"
           "                 [--realtime] [--stats] [-q] FIRMWARE.hex|.elf\n", stderr);
     exit(2);
 }
@@ -141,6 +144,7 @@ int main(int argc, char **argv) {
     struct { int ch; double v; } analog[8];
     int nanalog = 0;
     double avcc = 5.0, aref = 0.0;
+    const char *eeprom = NULL;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -165,6 +169,7 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(a, "--avcc") && i + 1 < argc) avcc = atof(argv[++i]);
         else if (!strcmp(a, "--aref") && i + 1 < argc) aref = atof(argv[++i]);
+        else if (!strcmp(a, "--eeprom") && i + 1 < argc) eeprom = argv[++i];
         else if (!strcmp(a, "--realtime")) realtime = true;
         else if (!strcmp(a, "--stats")) stats = true;
         else if (!strcmp(a, "-q") || !strcmp(a, "--quiet")) hxe_log_threshold(HXE_ERROR);
@@ -200,6 +205,15 @@ int main(int argc, char **argv) {
         hxe_sched_at(&s, &host.ev, HXE_MS(1));
     }
 
+    if (eeprom) {
+        FILE *f = fopen(eeprom, "rb");
+        if (f) {
+            size_t n = fread(m->eeprom, 1, sizeof m->eeprom, f);
+            fclose(f);
+            if (n < sizeof m->eeprom)
+                fprintf(stderr, "hxemu-run: %s: %zu bytes; the rest of the EEPROM stays erased\n", eeprom, n);
+        }
+    }
     m->adc.avcc = avcc;
     m->adc.aref = aref;
     for (int i = 0; i < nanalog; i++) hxe_avr_adc_set_volts(&m->adc, analog[i].ch, analog[i].v);
@@ -230,7 +244,16 @@ int main(int argc, char **argv) {
                 secs > 0 ? (double)m->cpu.instructions / secs / 1e6 : 0.0,
                 m->cpu.stop == HXE_AVR_STOP_BREAK ? "; stopped at BREAK" : "");
     }
+    int rc = 0;
+    if (eeprom && m->ee.dirty) {
+        FILE *f = fopen(eeprom, "wb");
+        if (!f || fwrite(m->eeprom, 1, sizeof m->eeprom, f) != sizeof m->eeprom) {
+            fprintf(stderr, "hxemu-run: can't write %s\n", eeprom);
+            rc = 1;
+        }
+        if (f) fclose(f);
+    }
     hxe_m328p_destroy(m);
     hxe_sched_free(&s);
-    return 0;
+    return rc;
 }

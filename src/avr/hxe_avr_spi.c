@@ -118,3 +118,10 @@ void hxe_avr_spi_init(hxe_avr_spi *s, hxe_avr *cpu, hxe_space *data, uint16_t sp
     hxe_space_map_io(data, spcr + R_SPSR, "SPSR", spi_read, spi_write, s, R_SPSR);
     hxe_space_map_io(data, spcr + R_SPDR, "SPDR", spi_read, spi_write, s, R_SPDR);
 }
+
+void hxe_avr_spi_reset(hxe_avr_spi *s) {
+    hxe_sched_cancel(s->sched, &s->done);
+    s->spcr = s->spsr = s->shift = s->rx = 0;
+    s->busy = s->spif_seen = false;
+    irqs(s);
+}

@@ -104,3 +104,9 @@ void hxe_avr_exint_init(hxe_avr_exint *x, hxe_avr *cpu, hxe_space *data,
     hxe_space_map_io(data, pcmsk0 + 1, "PCMSK1", ex_read, ex_write, x, R_PCMSK1);
     hxe_space_map_io(data, pcmsk0 + 2, "PCMSK2", ex_read, ex_write, x, R_PCMSK2);
 }
+
+void hxe_avr_exint_reset(hxe_avr_exint *x) {
+    x->eicra = x->eimsk = x->eifr = x->pcicr = x->pcifr = 0;
+    for (int g = 0; g < 3; g++) { x->pcmsk[g] = 0; x->last[g] = hxe_avr_port_pins(x->pcport[g]); }
+    irqs(x);
+}

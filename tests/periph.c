@@ -316,4 +316,44 @@ HXTEST(twi_without_pullups_is_reported) {
     HXCHECK(strstr(logged, "pull-ups") != NULL);
 }
 
+/* ---- watchdog and EEPROM ---- */
+
+HXTEST(watchdog_reset_wdrf_interrupt_mode_and_feeding) {
+    boot(fw_wdt_hex);
+    uartrec u; attach(&u);
+    pinrec led; watch(&led, "PB5");
+    HXREQUIRE(run_to_break(HXE_S(1)));
+    /* power-on, then a watchdog reset; WDE held by WDRF (0x08) until WDRF is cleared */
+    HXCHECK_EQ_STR(u.s, "R01 R09 08 00 I3 W\n");
+    HXCHECK_EQ_UINT(m->wdt.resets, 1);
+    /* interrupt mode: 2048 cycles of the 128 kHz oscillator, 16 ms */
+    HXREQUIRE(led.n >= 3);
+    for (int i = led.n - 2; i < led.n; i++) {
+        hxe_time d = led.t[i] - led.t[i - 1];
+        HXCHECK(d >= HXE_MS(16) - CYCLES(4) && d <= HXE_MS(16) + CYCLES(4));
+    }
+}
+
+HXTEST(eeprom_write_timing_modes_ready_and_persistence) {
+    boot(fw_eeprom_hex);
+    uartrec u; attach(&u);
+    pinrec busy; watch(&busy, "PB5");
+    HXREQUIRE(run_to_break(HXE_S(1)));
+    HXCHECK_EQ_STR(u.s, "C FF E FF 00 R1\n");  /* erased reads 0xFF; write-only 0x0F then 0xF0 leaves 0 */
+    HXCHECK_EQ_INT(m->eeprom[0], 0x00);
+    HXCHECK_EQ_INT(m->eeprom[4], 0x00);
+    HXCHECK(m->ee.dirty);
+    /* an erase and write takes 3.4 ms */
+    HXREQUIRE(busy.n >= 3);
+    hxe_time d = busy.t[2] - busy.t[1];
+    HXCHECK(d >= HXE_US(3400) && d <= HXE_US(3400) + CYCLES(20));
+
+    /* the reset button: the EEPROM keeps its contents, MCUSR says why */
+    hxe_m328p_reset(m, HXE_M328P_EXTRF);
+    HXCHECK_EQ_INT(m->mcusr, HXE_M328P_PORF | HXE_M328P_EXTRF);
+    HXREQUIRE(run_to_break(sched.now + HXE_S(1)));
+    HXCHECK_EQ_STR(u.s, "C FF E FF 00 R1\nC 00 E FF 00 R1\n");
+    HXCHECK_EQ_INT(m->eeprom[0], 0x01);
+}
+
 HXTESTS_MAIN()
