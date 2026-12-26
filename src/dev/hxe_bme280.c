@@ -149,11 +149,11 @@ static void result(hxe_bme280 *b, hxe_time t) {
     unsigned st = meas >> 5, sp = (meas >> 2) & 7, sh = hum & 7;
     static const uint8_t coefs[8] = { 0, 2, 4, 8, 16, 16, 16, 16 };
     unsigned coef = coefs[(b->regs[R_CONFIG] >> 2) & 7];
-    double tc = env(b->temp_fn, b->env_ctx, b->temp_c, t);
+    double tc = env(b->temp_fn, b->temp_ctx, b->temp_c, t);
     int32_t at = raw_t(&b->cal, tc), t_fine;
     hxe_bme280_comp_t(&b->cal, at, &t_fine);
-    int32_t ap = raw_p(&b->cal, env(b->press_fn, b->env_ctx, b->press_pa, t), t_fine);
-    int32_t ah = raw_h(&b->cal, env(b->hum_fn, b->env_ctx, b->hum_rh, t), t_fine);
+    int32_t ap = raw_p(&b->cal, env(b->press_fn, b->press_ctx, b->press_pa, t), t_fine);
+    int32_t ah = raw_h(&b->cal, env(b->hum_fn, b->hum_ctx, b->hum_rh, t), t_fine);
     /* resolution: 16 bits at x1 up to 20 at x16; 20 with the filter on */
     if (st) { at = filtered(&b->filt_t, at, coef); if (!coef && st < 5) at &= ~((1 << (5 - st)) - 1); }
     else at = 0x80000;

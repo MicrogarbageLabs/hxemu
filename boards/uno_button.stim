@@ -1,0 +1,7 @@
+# boards/uno_button.stim -- three presses of the button, each held 50 ms.
+10ms    button.press
++50ms   button.release
++50ms   button.press
++50ms   button.release
++50ms   button.press
++50ms   button.release

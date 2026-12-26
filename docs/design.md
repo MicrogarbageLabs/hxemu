@@ -496,36 +496,57 @@ irq  = 24
 clock = "clkIO"
 ```
 
-A **board** places chips and parts and wires them:
+A **board** places a chip and the parts wired to it. Built in milestone 1
+(`src/board/`), as INI the way `vm.cfg` is:
 
-```toml
+```ini
 # boards/uno_bme280.cfg
-[chip.u1]
-type     = "atmega328p"
-clock    = "16MHz"
-firmware = "build/sketch.hex"
+[board]
+stimulus = uno_bme280.stim        ; optional; paths are relative to this file
+time     = 2s                     ; optional: stop after this much simulated time
 
-[device.temp]
-type = "bosch.bme280"
-bus  = "u1.twi0"
-addr = 0x76
+[chip.uno]
+type     = atmega328p
+clock    = 16MHz
+firmware = ../build/sketch.hex
+eeprom   = eeprom.bin             ; optional: kept between runs
 
-[device.led]
-type = "led"
+[device.sensor]
+type        = bme280
+bus         = uno.twi             ; or uno.spi, with cs = uno.PB2
+addr        = 0x76
+temperature = 21.5
 
-[[wire]]
-from = "u1.PB5"
-to   = "led.anode"
-
-[device.console]
-type = "host.pty"
-uart = "u1.usart0"
-
-stimulus = "tests/ramp.stim"
+[device.L]
+type  = led
+pin   = uno.D13
+trace = yes
 ```
 
-Firmware loads from ELF (symbols are used by the debugger and for
-trace), Intel HEX or raw binary.
+Device types so far: `bme280`, `led`, `button`, `buzzer` (with a `wav`
+file), `analog` (a voltage on an ADC pin), `pullup`, `pulldown`, and
+`probe` (prints a pin's changes). A key nothing reads is an error with its
+file and line, so typos don't pass silently. `hxemu-run`'s options are
+turned into sections added after the board file, so the command line wins
+over the file and both go through the same builder.
+
+A **stimulus** file is timed events, one a line, in any order:
+
+```
+10ms    btn.press
++50ms   btn.release                    ; + is after the line before
+1s      sensor.temperature = ramp(30, 5s)
+1s      pot.volts = sine(2.5, 1.0, 50Hz)
+2s      uno.PD3 = 0                    ; drive a pin: 0, 1 or z
+2.5s    uno.uart0 = "hello\n"          ; type into USART0
+3s      uno.reset
+4s      stop
+```
+
+Still to come: chips as data files (the chip example above is a sketch;
+the ATmega328P's map is C for now), several chips on one board with wires
+between them, fault injection (`nack_next`), and recording a session
+driven by hand into a stimulus file.
 
 ## Debug
 

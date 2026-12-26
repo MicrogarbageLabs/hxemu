@@ -1,11 +1,16 @@
-/* tools/hxemu_run.c -- hxemu with no window: a chip, its firmware, its UART on
- * this terminal, and pin traces, for scripts and CI.
+/* tools/hxemu_run.c -- hxemu with no window: a board (a file, or one built
+ * from these options), its firmware, USART0 on this terminal, and traces, for
+ * scripts and CI.
  *
- *   hxemu-run [options] FIRMWARE.hex|FIRMWARE.elf
+ *   hxemu-run [options] [FIRMWARE.hex|FIRMWARE.elf]
+ *     --board FILE      the board file (src/board/hxe_board.h has the format);
+ *                       the options below add to it and win over it
+ *     --stimulus FILE   timed events: button presses, voltages, serial input
  *     --mcu NAME        the chip (atmega328p, the default)
  *     --clock HZ        its clock: 16MHz (the default), 8000000, 20MHz...
  *     --time T          stop after T of simulated time (2s, 500ms, 100us);
- *                       without it, run until main returns (BREAK) or forever
+ *                       without it, run until main returns (BREAK), a
+ *                       stimulus stop, or forever
  *     --uart0 MODE      stdio (the default): the USART on stdout and stdin; none
  *     --trace PIN       print each change on PIN (PB5, D13, A0); repeatable
  *     --analog CH=V     a fixed voltage on an ADC input (A0=2.5, ADC7=1.2); repeatable
@@ -20,17 +25,14 @@
  *     --stats           print the run's figures at the end
  *     -q, --quiet       no warnings from the emulator
  *
- * Exits 0 when the run ends (time up, or the firmware's BREAK), 1 if the
- * EEPROM or WAV file can't be written, 2 on bad arguments or firmware that won't load. */
+ * Exits 0 when the run ends (time up, the firmware's BREAK, a stimulus stop),
+ * 1 if the EEPROM or WAV file can't be written, 2 on bad arguments, a bad
+ * board or stimulus file, or firmware that won't load. */
 #define _POSIX_C_SOURCE 200809L   /* nanosleep, select, read */
-#include "core/hxe_load.h"
+#include "board/hxe_board.h"
 #include "core/hxe_log.h"
-#include "dev/hxe_bme280.h"
-#include "dev/hxe_buzzer.h"
-#include "dev/hxe_term.h"
-#include "dev/hxe_wav.h"
-#include "mcu/hxe_m328p.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,41 +44,35 @@
 #endif
 
 static void usage(void) {
-    fputs("usage: hxemu-run [--mcu atmega328p] [--clock 16MHz] [--time T] [--uart0 stdio|none]\n"
-          "                 [--trace PIN]... [--analog A0=2.5]... [--avcc V] [--aref V]\n"
-          "                 [--bme280 T,P,H] [--buzzer PIN [--wav FILE]] [--eeprom FILE]"
-          "                 [--realtime] [--stats] [-q] FIRMWARE.hex|.elf\n", stderr);
+    fputs("usage: hxemu-run [--board FILE] [--stimulus FILE] [--mcu atmega328p] [--clock 16MHz]\n"
+          "                 [--time T] [--uart0 stdio|none] [--trace PIN]... [--analog A0=2.5]...\n"
+          "                 [--avcc V] [--aref V] [--bme280 T,P,H] [--buzzer PIN [--wav FILE]]\n"
+          "                 [--eeprom FILE] [--realtime] [--stats] [-q] [FIRMWARE.hex|.elf]\n", stderr);
     exit(2);
-}
-
-/* "16MHz", "8000000", "32.768kHz" */
-static uint64_t parse_hz(const char *s) {
-    char *end;
-    double v = strtod(s, &end);
-    if (end == s || v <= 0) return 0;
-    if (!strcmp(end, "MHz") || !strcmp(end, "M")) v *= 1e6;
-    else if (!strcmp(end, "kHz") || !strcmp(end, "k")) v *= 1e3;
-    else if (*end && strcmp(end, "Hz")) return 0;
-    return (uint64_t)(v + 0.5);
-}
-
-/* "2s", "500ms", "100us", "20ns" */
-static hxe_time parse_time(const char *s) {
-    char *end;
-    double v = strtod(s, &end);
-    if (end == s || v < 0) return 0;
-    double scale = (double)HXE_FS_PER_S;
-    if (!strcmp(end, "ms")) scale = 1e12;
-    else if (!strcmp(end, "us")) scale = 1e9;
-    else if (!strcmp(end, "ns")) scale = 1e6;
-    else if (*end && strcmp(end, "s")) return 0;
-    return (hxe_time)(v * scale);
 }
 
 static double wall(void) {
     struct timespec ts;
     timespec_get(&ts, TIME_UTC);
     return (double)ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+/* the options' own board sections, as INI text */
+static char opts[16384];
+static size_t nopts;
+static void add(const char *fmt, ...) HXE_PRINTF(1, 2);
+static void add(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(opts + nopts, sizeof opts - nopts, fmt, ap);
+    va_end(ap);
+    if (n < 0 || (size_t)n >= sizeof opts - nopts) { fputs("hxemu-run: too many options\n", stderr); exit(2); }
+    nopts += (size_t)n;
+}
+/* a value in quotes, so '#' or ';' in a path isn't a comment */
+static const char *q(const char *s) {
+    if (strchr(s, '"') || strchr(s, '\n')) { fprintf(stderr, "hxemu-run: %s: no quotes or newlines, please\n", s); exit(2); }
+    return s;
 }
 
 /* ---- the terminal on USART0 ---- */
@@ -87,13 +83,7 @@ static void to_stdout(void *ctx, uint8_t b, hxe_time t) {
     if (b == '\n') fflush(stdout);
 }
 
-static hxe_uart_frame usart_format(void *ctx) {
-    hxe_avr_usart *u = ctx;
-    unsigned z = ((u->ucsrc >> 1) & 3) | ((u->ucsrb & 4) ? 4 : 0);
-    unsigned p = (u->ucsrc >> 4) & 3;
-    return (hxe_uart_frame){ .bit_time = hxe_avr_usart_bit_time(u), .bits = (uint8_t)(z == 7 ? 9 : 5 + (z & 3)),
-                             .parity = (uint8_t)(p == 3 ? 1 : p == 2 ? 2 : 0), .stop = (u->ucsrc & 8) ? 2 : 1 };
-}
+static void to_stderr(void *ctx, const char *line) { (void)ctx; fprintf(stderr, "%s\n", line); }
 
 typedef struct {
     hxe_sched *s;
@@ -127,172 +117,110 @@ static void poll_host(void *ctx, hxe_time when) {
             nanosleep(&ts, NULL);
         }
     }
+    if (!h->stdin_open && !h->realtime) return;
     hxe_sched_at(h->s, &h->ev, when + HXE_MS(1));
 }
 
-/* ---- pin traces ---- */
-
-typedef struct { hxe_net_listener l; const char *name; } trace;
-
-static void on_trace(void *ctx, hxe_net *n, hxe_level lvl, hxe_time t) {
-    trace *tr = ctx;
-    (void)n;
-    fprintf(stderr, "%.9f %s %s\n", hxe_seconds(t), tr->name, hxe_level_name(lvl));
-}
-
 int main(int argc, char **argv) {
-    const char *mcu = "atmega328p", *fw = NULL, *uart0 = "stdio";
-    uint64_t hz = 16000000;
+    const char *board = NULL, *stimulus = NULL, *uart0 = "stdio", *wav = NULL, *buzzer = NULL;
     hxe_time limit = HXE_NEVER;
     bool realtime = false, stats = false;
-    const char *traces[16];
-    int ntraces = 0;
-    struct { int ch; double v; } analog[8];
-    int nanalog = 0;
-    double avcc = 5.0, aref = 0.0;
-    const char *eeprom = NULL, *buzzer = NULL, *wav = NULL;
-    double env[3];
-    bool bme = false;
+    int ntrace = 0, nanalog = 0;
 
+    add("[chip]\n");
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "--mcu") && i + 1 < argc) mcu = argv[++i];
-        else if (!strcmp(a, "--clock") && i + 1 < argc) { if (!(hz = parse_hz(argv[++i]))) usage(); }
-        else if (!strcmp(a, "--time") && i + 1 < argc) { if (!(limit = parse_time(argv[++i]))) usage(); }
-        else if (!strcmp(a, "--uart0") && i + 1 < argc) uart0 = argv[++i];
-        else if (!strcmp(a, "--trace") && i + 1 < argc) { if (ntraces < 16) traces[ntraces++] = argv[++i]; }
-        else if (!strcmp(a, "--analog") && i + 1 < argc) {
-            const char *v = argv[++i], *eq = strchr(v, '=');
-            char *end;
-            int ch = -1;
-            if (eq && (v[0] == 'A' || v[0] == 'a')) {
-                const char *num = !strncmp(v, "ADC", 3) || !strncmp(v, "adc", 3) ? v + 3 : v + 1;
-                ch = (int)strtol(num, &end, 10);
-                if (end != eq || ch < 0 || ch > 7) ch = -1;
-            }
-            double volts = eq ? strtod(eq + 1, &end) : 0;
-            if (ch < 0 || !eq || *end || nanalog == 8) usage();
-            analog[nanalog].ch = ch;
-            analog[nanalog++].v = volts;
+        const char *v = i + 1 < argc ? argv[i + 1] : NULL;
+        if (!strcmp(a, "--board") && v) { board = v; i++; }
+        else if (!strcmp(a, "--stimulus") && v) { stimulus = v; i++; }
+        else if (!strcmp(a, "--mcu") && v) { add("type = \"%s\"\n", q(v)); i++; }
+        else if (!strcmp(a, "--clock") && v) { add("clock = \"%s\"\n", q(v)); i++; }
+        else if (!strcmp(a, "--avcc") && v) { add("avcc = \"%s\"\n", q(v)); i++; }
+        else if (!strcmp(a, "--aref") && v) { add("aref = \"%s\"\n", q(v)); i++; }
+        else if (!strcmp(a, "--eeprom") && v) { add("eeprom = \"%s\"\n", q(v)); i++; }
+        else if (!strcmp(a, "--time") && v) { if (hxe_parse_time(v, &limit)) usage(); i++; }
+        else if (!strcmp(a, "--uart0") && v) { uart0 = v; i++; }
+        else if (!strcmp(a, "--trace") && v) {
+            add("[device.%s]\ntype = probe\npin = \"%s\"\n[chip]\n", q(v), q(v)); ntrace++; i++;
         }
-        else if (!strcmp(a, "--avcc") && i + 1 < argc) avcc = atof(argv[++i]);
-        else if (!strcmp(a, "--aref") && i + 1 < argc) aref = atof(argv[++i]);
-        else if (!strcmp(a, "--eeprom") && i + 1 < argc) eeprom = argv[++i];
-        else if (!strcmp(a, "--bme280") && i + 1 < argc) {
-            if (sscanf(argv[++i], "%lf,%lf,%lf", &env[0], &env[1], &env[2]) != 3) usage();
-            bme = true;
+        else if (!strcmp(a, "--analog") && v) {
+            const char *eq = strchr(v, '=');
+            if (!eq || eq == v || (size_t)(eq - v) > 8) usage();
+            add("[device.analog%d]\ntype = analog\npin = \"%.*s\"\nvolts = \"%s\"\n[chip]\n",
+                nanalog++, (int)(eq - v), q(v), q(eq + 1));
+            i++;
         }
-        else if (!strcmp(a, "--buzzer") && i + 1 < argc) buzzer = argv[++i];
-        else if (!strcmp(a, "--wav") && i + 1 < argc) wav = argv[++i];
+        else if (!strcmp(a, "--bme280") && v) {
+            double t, p, h;
+            if (sscanf(v, "%lf,%lf,%lf", &t, &p, &h) != 3) usage();
+            add("[device.bme280]\ntype = bme280\nbus = twi\ntemperature = %.17g\npressure = %.17g\nhumidity = %.17g\n[chip]\n", t, p, h);
+            i++;
+        }
+        else if (!strcmp(a, "--buzzer") && v) { buzzer = v; i++; }
+        else if (!strcmp(a, "--wav") && v) { wav = v; i++; }
         else if (!strcmp(a, "--realtime")) realtime = true;
         else if (!strcmp(a, "--stats")) stats = true;
         else if (!strcmp(a, "-q") || !strcmp(a, "--quiet")) hxe_log_threshold(HXE_ERROR);
         else if (a[0] == '-' && a[1]) usage();
-        else if (!fw) fw = a;
-        else usage();
+        else add("firmware = \"%s\"\n", q(a));
     }
-    if (!fw) usage();
-    if (strcmp(mcu, "atmega328p")) { fprintf(stderr, "hxemu-run: unknown chip %s (atmega328p is the one so far)\n", mcu); return 2; }
-
-    hxe_sched s;
-    hxe_sched_init(&s);
-    hxe_m328p *m = hxe_m328p_create(&s, hz);
-    char err[256];
-    if (hxe_load_file(fw, m->flash, sizeof m->flash, 0x800000, err, sizeof err) <= 0) {
-        fprintf(stderr, "hxemu-run: %s\n", err[0] ? err : "the firmware is empty");
-        return 2;
-    }
-
-    hxe_term term;
-    host_poll host = { .s = &s, .realtime = realtime, .wall0 = wall() };
-    if (!strcmp(uart0, "stdio")) {
-        hxe_term_init(&term, &s);
-        term.out = to_stdout;
-        term.fmt = usart_format;
-        term.fmt_ctx = &m->usart0;
-        hxe_uart_connect(&term.end, &m->usart0.end);
-        host.term = &term;
-        host.stdin_open = true;
-    } else if (strcmp(uart0, "none")) usage();
-    if (host.stdin_open || realtime) {
-        hxe_event_init(&host.ev, poll_host, &host);
-        hxe_sched_at(&s, &host.ev, HXE_MS(1));
-    }
-
-    if (eeprom) {
-        FILE *f = fopen(eeprom, "rb");
-        if (f) {
-            size_t n = fread(m->eeprom, 1, sizeof m->eeprom, f);
-            fclose(f);
-            if (n < sizeof m->eeprom)
-                fprintf(stderr, "hxemu-run: %s: %zu bytes; the rest of the EEPROM stays erased\n", eeprom, n);
-        }
-    }
-    m->adc.avcc = avcc;
-    m->adc.aref = aref;
-    for (int i = 0; i < nanalog; i++) hxe_avr_adc_set_volts(&m->adc, analog[i].ch, analog[i].v);
-
-    trace tr[16];
-    for (int i = 0; i < ntraces; i++) {
-        hxe_net *n = hxe_m328p_pin(m, traces[i]);
-        if (!n) { fprintf(stderr, "hxemu-run: no pin %s\n", traces[i]); return 2; }
-        tr[i].name = traces[i];
-        hxe_net_listen(n, &tr[i].l, on_trace, &tr[i]);
-    }
-
-    static hxe_bme280 sensor;
-    if (bme) {
-        hxe_bme280_init(&sensor, "bme280", &s, 0x76);
-        sensor.temp_c = env[0];
-        sensor.press_pa = env[1];
-        sensor.hum_rh = env[2];
-        hxe_i2c_attach(&m->twi.bus, &sensor.i2c);
-    }
-    static hxe_buzzer bz;
-    static hxe_wav wavf;
     if (wav && !buzzer) { fprintf(stderr, "hxemu-run: --wav needs --buzzer PIN\n"); return 2; }
     if (buzzer) {
-        hxe_net *n = hxe_m328p_pin(m, buzzer);
-        if (!n) { fprintf(stderr, "hxemu-run: no pin %s\n", buzzer); return 2; }
-        hxe_buzzer_init(&bz, "buzzer", n, &s);
-        if (wav) {
-            if (hxe_wav_open(&wavf, wav)) { fprintf(stderr, "hxemu-run: can't write %s\n", wav); return 2; }
-            hxe_buzzer_stream(&bz, hxe_wav_sink(&wavf), 48000, 480);
-        }
+        add("[device.buzzer]\ntype = buzzer\npin = \"%s\"\n", q(buzzer));
+        if (wav) add("wav = \"%s\"\n", q(wav));
+    }
+    if (strcmp(uart0, "stdio") && strcmp(uart0, "none")) usage();
+    (void)ntrace;
+
+    char err[512];
+    hxe_board *b = hxe_board_new();
+    if (!b) return 2;
+    if ((board && hxe_board_add_file(b, board, err, sizeof err)) ||
+        hxe_board_add(b, opts, "the command line", ".", err, sizeof err) ||
+        hxe_board_build(b, err, sizeof err) ||
+        (stimulus && hxe_board_stimulus_file(b, stimulus, err, sizeof err))) {
+        fprintf(stderr, "hxemu-run: %s\n", err);
+        hxe_board_free(b);
+        return 2;
+    }
+    b->print = to_stderr;
+
+    host_poll host = { .s = &b->sched, .realtime = realtime, .wall0 = wall() };
+    if (!strcmp(uart0, "stdio")) {
+        b->console.out = to_stdout;
+        host.term = &b->console;
+        host.stdin_open = true;
+    }
+    if (host.stdin_open || realtime) {
+        hxe_event_init(&host.ev, poll_host, &host);
+        hxe_sched_at(&b->sched, &host.ev, HXE_MS(1));
     }
 
-    hxe_runner r = hxe_avr_runner(&m->cpu);
     double w0 = wall();
-    while (s.now < limit && m->cpu.state != HXE_AVR_STOPPED) {
-        hxe_time slice = limit - s.now < HXE_MS(100) ? limit : s.now + HXE_MS(100);
-        hxe_sched_run(&s, &r, slice);
+    while (!b->stopped && b->chip->cpu.state != HXE_AVR_STOPPED) {
+        hxe_time end = limit < b->limit ? limit : b->limit;
+        if (b->sched.now >= end) break;
+        hxe_time slice = end - b->sched.now < HXE_MS(100) ? end : b->sched.now + HXE_MS(100);
+        hxe_board_run(b, slice);
     }
     fflush(stdout);
     double w1 = wall();
+    hxe_m328p *m = b->chip;
 
     if (m->cpu.stop == HXE_AVR_STOP_BREAK && !stats)
-        fprintf(stderr, "hxemu-run: BREAK at 0x%04X after %.6f s (main returned)\n", (unsigned)(m->cpu.pc * 2), hxe_seconds(s.now));
+        fprintf(stderr, "hxemu-run: BREAK at 0x%04X after %.6f s (main returned)\n", (unsigned)(m->cpu.pc * 2),
+                hxe_seconds(b->sched.now));
     if (stats) {
         double secs = w1 - w0;
         fprintf(stderr, "hxemu-run: %.6f s simulated in %.3f s; %llu cycles, %llu instructions (%.1f MIPS)%s\n",
-                hxe_seconds(s.now), secs, (unsigned long long)m->cpu.cycles, (unsigned long long)m->cpu.instructions,
+                hxe_seconds(b->sched.now), secs, (unsigned long long)m->cpu.cycles,
+                (unsigned long long)m->cpu.instructions,
                 secs > 0 ? (double)m->cpu.instructions / secs / 1e6 : 0.0,
-                m->cpu.stop == HXE_AVR_STOP_BREAK ? "; stopped at BREAK" : "");
+                m->cpu.stop == HXE_AVR_STOP_BREAK ? "; stopped at BREAK" : b->stopped ? "; stimulus stop" : "");
     }
+    hxe_sched_cancel(&b->sched, &host.ev);
     int rc = 0;
-    if (wav) {
-        hxe_buzzer_flush(&bz, s.now);
-        if (hxe_wav_close(&wavf)) { fprintf(stderr, "hxemu-run: writing %s failed\n", wav); rc = 1; }
-    }
-    if (eeprom && m->ee.dirty) {
-        FILE *f = fopen(eeprom, "wb");
-        if (!f || fwrite(m->eeprom, 1, sizeof m->eeprom, f) != sizeof m->eeprom) {
-            fprintf(stderr, "hxemu-run: can't write %s\n", eeprom);
-            rc = 1;
-        }
-        if (f) fclose(f);
-    }
-    hxe_m328p_destroy(m);
-    hxe_sched_free(&s);
+    if (hxe_board_close(b, err, sizeof err)) { fprintf(stderr, "hxemu-run: %s\n", err); rc = 1; }
+    hxe_board_free(b);
     return rc;
 }

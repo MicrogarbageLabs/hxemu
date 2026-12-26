@@ -45,8 +45,8 @@ typedef struct hxe_bme280 {
     hxe_bme280_calib cal;
 
     double       temp_c, press_pa, hum_rh;   /* the environment, unless a function is set */
-    hxe_env_fn   temp_fn, press_fn, hum_fn;
-    void        *env_ctx;
+    hxe_env_fn   temp_fn, press_fn, hum_fn;  /* each with its own context */
+    void        *temp_ctx, *press_ctx, *hum_ctx;
 
     uint8_t      regs[256];
     uint8_t      hum_active;     /* ctrl_hum as of the last ctrl_meas write */

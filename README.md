@@ -37,7 +37,11 @@ the whole design and the roadmap). Working now:
   temperature, pressure and humidity you set), LEDs (lit, dimly lit
   through a pull-up, PWM brightness), buttons that bounce, and a buzzer
   whose sound goes out on the audio wire (to a WAV file for now);
-- `hxemu-run`: firmware (Intel HEX or ELF) on the command line, USART0
+- board files (a chip, its firmware and the parts on its pins and buses,
+  as INI) and stimulus files (button presses, ramps and sine waves on
+  sensors and ADC pins, pin drives, serial input, resets, at set times);
+  see `boards/`;
+- `hxemu-run`: a board file or firmware (Intel HEX or ELF) on the command line, USART0
   on stdin and stdout, pin traces, fixed voltages on ADC inputs, the
   EEPROM kept in a file between runs, a BME280 on the TWI bus, a buzzer
   recorded to a WAV file;
@@ -50,14 +54,15 @@ the whole design and the roadmap). Working now:
 
 Not yet: TWI slave mode, the analog comparator, the clock prescaler,
 power-down and the other deep sleep modes, more device models,
-stimulus files and board files, the window and live sound through
-hxmix, a GDB server.
+several chips on one board, the window and live sound through hxmix,
+a GDB server.
 
 ```sh
 ci/get-hxci.sh                                  # the tests' header, from hxci's release
 hxide test -t lib                               # every suite
 hxide build release -t hxemu-run
 dist/hxemu-run/release/hxemu-run --trace D13 tests/fw/blink.hex
+dist/hxemu-run/release/hxemu-run --board boards/uno_button.cfg
 dist/hxemu-run/release/hxemu-run --analog A0=1.25 tests/fw/adc.hex
 dist/hxemu-run/release/hxemu-run --bme280 21.5,100000,50 tests/fw/bme280.hex
 dist/hxemu-run/release/hxemu-run --buzzer D9 --wav tone.wav tests/fw/tone.hex

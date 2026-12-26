@@ -38,6 +38,13 @@ jobs:
           dist/hxemu-run/release/hxemu-run --buzzer D9 --wav "$RUNNER_TEMP/tone.wav" tests/fw/tone.hex < /dev/null
           test "$(head -c 4 "$RUNNER_TEMP/tone.wav")" = RIFF
           test "$(stat -c %s "$RUNNER_TEMP/tone.wav")" -gt 40000
+      - name: Run the example boards
+        run: |
+          out=$(dist/hxemu-run/release/hxemu-run --board boards/uno_button.cfg < /dev/null 2>&1)
+          echo "$out"
+          echo "$out" | grep -q '^P 3 '
+          echo "$out" | grep -q ' L on$'
+          dist/hxemu-run/release/hxemu-run --board boards/uno_bme280.cfg < /dev/null | grep -q '^ID 60$'
       - name: Debug a session through hxemu-dap
         run: |
           hxide build release -t hxemu-dap
