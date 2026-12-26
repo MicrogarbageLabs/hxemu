@@ -305,6 +305,16 @@ A bit-banged I2C driver toggling GPIO pins drives an **i2c-over-pins
 adapter**, which decodes edges into the same transactions. Devices
 cannot tell the difference.
 
+Built so far (milestone 1): pin, analog, uart, spi and i2c.
+`core/hxe_spi.h` exchanges whole bytes with every device whose chip
+select is low, each told the mode, bit order and clock period;
+`core/hxe_i2c.h` carries start, address, data, ACK/NACK and stop to the
+device at that address. An ADC channel takes a function of time from a
+device model (a thermistor, a waveform), a fixed voltage, or falls back
+to the pin's digital level. SPI and I2C pins don't toggle bit by bit, so
+a pin trace shows only their port levels; the edge-level view and the
+bit-banging adapter come with the logic analyser.
+
 Wires carry timing, so a device can stretch the clock or answer late,
 and a logic-analyser device can record any wire to a VCD file for
 PulseView or GTKWave.

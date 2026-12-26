@@ -1,9 +1,11 @@
 /* hxe_m328p.h -- the ATmega328P (the Arduino Uno's chip): an AVR5 core, 32 KB
  * of flash, 2 KB of SRAM, 1 KB of EEPROM, and its peripherals.
  *
- * Modelled so far: ports B, C and D; Timer0, Timer1 and Timer2 (synchronous;
- * Timer2's 32 kHz crystal mode and Timer1's input capture pin not yet); USART0;
- * sleep (every mode acts as idle); MCUCR.PUD; the general-purpose I/O registers. The other
+ * Modelled so far: ports B, C and D; external and pin-change interrupts;
+ * Timer0, Timer1 and Timer2 (synchronous; Timer2's 32 kHz crystal mode and
+ * Timer1's input capture pin not yet); USART0; SPI; TWI as master; the ADC;
+ * sleep (every mode acts as idle); MCUCR.PUD; the general-purpose I/O
+ * registers. The other
  * peripherals' registers exist and keep what is written, and the first access
  * to each says that peripheral isn't modelled yet, so firmware runs and the
  * gap is visible. An address with no register behind it is reported too. */
@@ -11,7 +13,11 @@
 #define HXE_M328P_H
 
 #include "avr/hxe_avr.h"
+#include "avr/hxe_avr_adc.h"
+#include "avr/hxe_avr_exint.h"
 #include "avr/hxe_avr_port.h"
+#include "avr/hxe_avr_spi.h"
+#include "avr/hxe_avr_twi.h"
 #include "avr/hxe_avr_timer.h"
 #include "avr/hxe_avr_usart.h"
 
@@ -38,6 +44,10 @@ typedef struct hxe_m328p {
     hxe_avr_port   portb, portc, portd;
     hxe_avr_timer  timer0, timer1, timer2;
     hxe_avr_usart  usart0;
+    hxe_avr_exint  exint;
+    hxe_avr_adc    adc;
+    hxe_avr_spi    spi;            /* devices go on spi.bus */
+    hxe_avr_twi    twi;            /* devices go on twi.bus */
     bool           pud;
     uint8_t        smcr, mcucr, mcusr;
     uint8_t        store[0x100];     /* registers of peripherals not modelled yet */

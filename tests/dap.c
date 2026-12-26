@@ -10,6 +10,8 @@
 #include "debug/hxe_json.h"
 #include "fw_debug.h"
 
+#define SLEEP_LINE 124        /* sleep_cpu() in fw/m328p.h, inlined into main */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -153,7 +155,7 @@ HXTEST(breakpoint_in_an_interrupt_and_the_backtrace) {
        line 23 needs .debug_info's inlining records, which aren't read yet) */
     HXCHECK_EQ_STR(hxe_json_str(&f->kids[1], "name", ""), "main");
     HXCHECK_EQ_STR(hxe_json_str(hxe_json_get(&f->kids[1], "source"), "name", ""), "m328p.h");
-    HXCHECK_EQ_INT((int)hxe_json_num(&f->kids[1], "line", 0), 80);
+    HXCHECK_EQ_INT((int)hxe_json_num(&f->kids[1], "line", 0), SLEEP_LINE);
     HXCHECK_EQ_STR(hxe_json_str(&f->kids[2], "name", ""), "__init");
     HXCHECK_EQ_STR(hxe_json_str(hxe_json_get(&f->kids[2], "source"), "name", ""), "crt0.S");
     hxe_json_free(&j);
@@ -187,7 +189,7 @@ HXTEST(breakpoint_in_an_interrupt_and_the_backtrace) {
     int line;
     top_frame(name, sizeof name, &line, NULL, 0);
     HXCHECK_EQ_STR(name, "main");
-    HXCHECK_EQ_INT(line, 80);                          /* back after the inlined SLEEP, as above */
+    HXCHECK_EQ_INT(line, SLEEP_LINE);                          /* back after the inlined SLEEP, as above */
     request("disconnect", NULL);
     HXCHECK(hxe_dap_done(dap));
 }

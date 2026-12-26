@@ -55,6 +55,9 @@ typedef struct hxe_avr_timer {
     hxe_time    period;        /* the timer clock's period; 0 stopped */
     uint64_t    ev_edge;       /* the edge the pending event is for */
     bool        ext_reported;
+    /* flags that just went from 0 to 1, at their edge: the ADC's auto trigger listens */
+    void      (*on_flags)(void *ctx, uint8_t rising, hxe_time when);
+    void       *on_flags_ctx;
 } hxe_avr_timer;
 
 extern const uint16_t hxe_avr_t0_prescale[8];   /* 0, 1, 8, 64, 256, 1024, Tn falling, Tn rising (Timer0, Timer1) */

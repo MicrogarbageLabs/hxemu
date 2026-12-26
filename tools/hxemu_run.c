@@ -8,6 +8,9 @@
  *                       without it, run until main returns (BREAK) or forever
  *     --uart0 MODE      stdio (the default): the USART on stdout and stdin; none
  *     --trace PIN       print each change on PIN (PB5, D13, A0); repeatable
+ *     --analog CH=V     a fixed voltage on an ADC input (A0=2.5, ADC7=1.2); repeatable
+ *     --avcc V          AVcc, the ADC's default reference (5 by default)
+ *     --aref V          what's on the AREF pin (nothing by default)
  *     --realtime        keep simulated time with the wall clock (else as fast as it goes)
  *     --stats           print the run's figures at the end
  *     -q, --quiet       no warnings from the emulator
@@ -32,7 +35,8 @@
 
 static void usage(void) {
     fputs("usage: hxemu-run [--mcu atmega328p] [--clock 16MHz] [--time T] [--uart0 stdio|none]\n"
-          "                 [--trace PIN]... [--realtime] [--stats] [-q] FIRMWARE.hex|.elf\n", stderr);
+          "                 [--trace PIN]... [--analog A0=2.5]... [--avcc V] [--aref V]\n"
+          "                 [--realtime] [--stats] [-q] FIRMWARE.hex|.elf\n", stderr);
     exit(2);
 }
 
@@ -134,6 +138,9 @@ int main(int argc, char **argv) {
     bool realtime = false, stats = false;
     const char *traces[16];
     int ntraces = 0;
+    struct { int ch; double v; } analog[8];
+    int nanalog = 0;
+    double avcc = 5.0, aref = 0.0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -142,6 +149,22 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--time") && i + 1 < argc) { if (!(limit = parse_time(argv[++i]))) usage(); }
         else if (!strcmp(a, "--uart0") && i + 1 < argc) uart0 = argv[++i];
         else if (!strcmp(a, "--trace") && i + 1 < argc) { if (ntraces < 16) traces[ntraces++] = argv[++i]; }
+        else if (!strcmp(a, "--analog") && i + 1 < argc) {
+            const char *v = argv[++i], *eq = strchr(v, '=');
+            char *end;
+            int ch = -1;
+            if (eq && (v[0] == 'A' || v[0] == 'a')) {
+                const char *num = !strncmp(v, "ADC", 3) || !strncmp(v, "adc", 3) ? v + 3 : v + 1;
+                ch = (int)strtol(num, &end, 10);
+                if (end != eq || ch < 0 || ch > 7) ch = -1;
+            }
+            double volts = eq ? strtod(eq + 1, &end) : 0;
+            if (ch < 0 || !eq || *end || nanalog == 8) usage();
+            analog[nanalog].ch = ch;
+            analog[nanalog++].v = volts;
+        }
+        else if (!strcmp(a, "--avcc") && i + 1 < argc) avcc = atof(argv[++i]);
+        else if (!strcmp(a, "--aref") && i + 1 < argc) aref = atof(argv[++i]);
         else if (!strcmp(a, "--realtime")) realtime = true;
         else if (!strcmp(a, "--stats")) stats = true;
         else if (!strcmp(a, "-q") || !strcmp(a, "--quiet")) hxe_log_threshold(HXE_ERROR);
@@ -176,6 +199,10 @@ int main(int argc, char **argv) {
         hxe_event_init(&host.ev, poll_host, &host);
         hxe_sched_at(&s, &host.ev, HXE_MS(1));
     }
+
+    m->adc.avcc = avcc;
+    m->adc.aref = aref;
+    for (int i = 0; i < nanalog; i++) hxe_avr_adc_set_volts(&m->adc, analog[i].ch, analog[i].v);
 
     trace tr[16];
     for (int i = 0; i < ntraces; i++) {

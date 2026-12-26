@@ -23,12 +23,16 @@ the whole design and the roadmap). Working now:
   address spaces, pins and UART wires;
 - the AVR5 core, every instruction with megaAVR cycle counts and
   interrupts;
-- the ATmega328P with ports B, C and D, Timer0, Timer1 and Timer2 (all
-  their modes, compare outputs on their pins), USART0 and sleep. Its other peripherals'
-  registers keep what's written and say on first use that they aren't
-  modelled yet;
+- the ATmega328P with ports B, C and D, external and pin-change
+  interrupts, Timer0, Timer1 and Timer2 (all their modes, compare outputs
+  on their pins), USART0, SPI (master and slave), TWI (I2C master), the
+  ADC (datasheet timing, auto triggers, the temperature sensor and
+  bandgap) and sleep. Its other peripherals' registers keep what's
+  written and say on first use that they aren't modelled yet;
+- SPI and I2C buses that device models attach to, and analog inputs a
+  model can drive as a function of time;
 - `hxemu-run`: firmware (Intel HEX or ELF) on the command line, USART0
-  on stdin and stdout, pin traces;
+  on stdin and stdout, pin traces, fixed voltages on ADC inputs;
 - `hxemu-dap`: hxemu as a debug adapter (the Debug Adapter Protocol),
   so hxide's debugger (`HXIDE_LLDB_DAP=path/to/hxemu-dap`, the project's
   program the firmware ELF) or VS Code debugs the firmware: source-line
@@ -36,15 +40,16 @@ the whole design and the roadmap). Working now:
   registers, every I/O register by name, globals, and USART0 in the
   output pane. Locals need `.debug_info`, which isn't read yet.
 
-Not yet: SPI, TWI, the ADC, the watchdog, the EEPROM, external and
-pin-change interrupts, device models, stimulus files, the window and
-sound, a GDB server.
+Not yet: the watchdog, the EEPROM, TWI slave mode, the analog
+comparator, device models (LED, button, BME280, buzzer), stimulus files,
+the window and sound, a GDB server.
 
 ```sh
 ci/get-hxci.sh                                  # the tests' header, from hxci's release
 hxide test -t lib                               # every suite
 hxide build release -t hxemu-run
 dist/hxemu-run/release/hxemu-run --trace D13 tests/fw/blink.hex
+dist/hxemu-run/release/hxemu-run --analog A0=1.25 tests/fw/adc.hex
 hxide build release -t hxemu-dap
 HXIDE_LLDB_DAP=$PWD/dist/hxemu-dap/release/hxemu-dap hxide   # then debug tests/fw/tick.elf
 ```

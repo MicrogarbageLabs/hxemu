@@ -159,7 +159,12 @@ static void apply_edge(hxe_avr_timer *t) {
             t->count = (uint16_t)(c + 1);
         }
     }
-    if (flags) { t->tifr |= flags; irqs(t); }
+    if (flags) {
+        uint8_t rising = flags & (uint8_t)~t->tifr;
+        t->tifr |= flags;
+        irqs(t);
+        if (rising && t->on_flags) t->on_flags(t->on_flags_ctx, rising, hxe_sched_now(t->sched));
+    }
 }
 
 /* edges from the current count until the next edge with an effect */

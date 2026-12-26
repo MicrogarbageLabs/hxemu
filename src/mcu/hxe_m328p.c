@@ -11,23 +11,23 @@ static const struct { uint16_t addr; const char *name; const char *unit; } regs[
     { 0x26, "PINC", 0 }, { 0x27, "DDRC", 0 }, { 0x28, "PORTC", 0 },
     { 0x29, "PIND", 0 }, { 0x2A, "DDRD", 0 }, { 0x2B, "PORTD", 0 },
     { 0x35, "TIFR0", 0 }, { 0x36, "TIFR1", 0 }, { 0x37, "TIFR2", 0 },
-    { 0x3B, "PCIFR", "pin-change interrupts" }, { 0x3C, "EIFR", "external interrupts" },
-    { 0x3D, "EIMSK", "external interrupts" }, { 0x3E, "GPIOR0", 0 },
+    { 0x3B, "PCIFR", 0 }, { 0x3C, "EIFR", 0 },
+    { 0x3D, "EIMSK", 0 }, { 0x3E, "GPIOR0", 0 },
     { 0x3F, "EECR", "the EEPROM" }, { 0x40, "EEDR", "the EEPROM" }, { 0x41, "EEARL", "the EEPROM" },
     { 0x42, "EEARH", "the EEPROM" }, { 0x43, "GTCCR", "the prescaler reset" },
     { 0x44, "TCCR0A", 0 }, { 0x45, "TCCR0B", 0 }, { 0x46, "TCNT0", 0 }, { 0x47, "OCR0A", 0 }, { 0x48, "OCR0B", 0 },
     { 0x4A, "GPIOR1", 0 }, { 0x4B, "GPIOR2", 0 },
-    { 0x4C, "SPCR", "SPI" }, { 0x4D, "SPSR", "SPI" }, { 0x4E, "SPDR", "SPI" },
+    { 0x4C, "SPCR", 0 }, { 0x4D, "SPSR", 0 }, { 0x4E, "SPDR", 0 },
     { 0x50, "ACSR", "the analog comparator" }, { 0x53, "SMCR", 0 }, { 0x54, "MCUSR", 0 }, { 0x55, "MCUCR", 0 },
     { 0x57, "SPMCSR", "self-programming" }, { 0x5D, "SPL", 0 }, { 0x5E, "SPH", 0 }, { 0x5F, "SREG", 0 },
     { 0x60, "WDTCSR", "the watchdog" }, { 0x61, "CLKPR", "the clock prescaler" },
     { 0x64, "PRR", "power reduction" }, { 0x66, "OSCCAL", 0 },
-    { 0x68, "PCICR", "pin-change interrupts" }, { 0x69, "EICRA", "external interrupts" },
-    { 0x6B, "PCMSK0", "pin-change interrupts" }, { 0x6C, "PCMSK1", "pin-change interrupts" },
-    { 0x6D, "PCMSK2", "pin-change interrupts" },
+    { 0x68, "PCICR", 0 }, { 0x69, "EICRA", 0 },
+    { 0x6B, "PCMSK0", 0 }, { 0x6C, "PCMSK1", 0 },
+    { 0x6D, "PCMSK2", 0 },
     { 0x6E, "TIMSK0", 0 }, { 0x6F, "TIMSK1", 0 }, { 0x70, "TIMSK2", 0 },
-    { 0x78, "ADCL", "the ADC" }, { 0x79, "ADCH", "the ADC" }, { 0x7A, "ADCSRA", "the ADC" },
-    { 0x7B, "ADCSRB", "the ADC" }, { 0x7C, "ADMUX", "the ADC" }, { 0x7E, "DIDR0", "the ADC" },
+    { 0x78, "ADCL", 0 }, { 0x79, "ADCH", 0 }, { 0x7A, "ADCSRA", 0 },
+    { 0x7B, "ADCSRB", 0 }, { 0x7C, "ADMUX", 0 }, { 0x7E, "DIDR0", 0 },
     { 0x7F, "DIDR1", "the analog comparator" },
     { 0x80, "TCCR1A", 0 }, { 0x81, "TCCR1B", 0 }, { 0x82, "TCCR1C", 0 },
     { 0x84, "TCNT1L", 0 }, { 0x85, "TCNT1H", 0 }, { 0x86, "ICR1L", 0 },
@@ -35,8 +35,8 @@ static const struct { uint16_t addr; const char *name; const char *unit; } regs[
     { 0x8A, "OCR1BL", 0 }, { 0x8B, "OCR1BH", 0 },
     { 0xB0, "TCCR2A", 0 }, { 0xB1, "TCCR2B", 0 }, { 0xB2, "TCNT2", 0 },
     { 0xB3, "OCR2A", 0 }, { 0xB4, "OCR2B", 0 }, { 0xB6, "ASSR", "Timer2's asynchronous mode" },
-    { 0xB8, "TWBR", "TWI" }, { 0xB9, "TWSR", "TWI" }, { 0xBA, "TWAR", "TWI" }, { 0xBB, "TWDR", "TWI" },
-    { 0xBC, "TWCR", "TWI" }, { 0xBD, "TWAMR", "TWI" },
+    { 0xB8, "TWBR", 0 }, { 0xB9, "TWSR", 0 }, { 0xBA, "TWAR", 0 }, { 0xBB, "TWDR", 0 },
+    { 0xBC, "TWCR", 0 }, { 0xBD, "TWAMR", 0 },
     { 0xC0, "UCSR0A", 0 }, { 0xC1, "UCSR0B", 0 }, { 0xC2, "UCSR0C", 0 },
     { 0xC4, "UBRR0L", 0 }, { 0xC5, "UBRR0H", 0 }, { 0xC6, "UDR0", 0 },
 };
@@ -128,6 +128,24 @@ static void on_ack(void *ctx, hxe_avr *c, int vec) {
     hxe_avr_timer_ack(&m->timer1, vec);
     hxe_avr_timer_ack(&m->timer2, vec);
     hxe_avr_usart_ack(&m->usart0, vec);
+    hxe_avr_exint_ack(&m->exint, vec);
+    hxe_avr_adc_ack(&m->adc, vec);
+    hxe_avr_spi_ack(&m->spi, vec);
+    hxe_avr_twi_ack(&m->twi, vec);
+}
+
+/* the ADC's auto trigger sources: INT0 and the timers' flags, on their rising edges */
+static void trig_int0(void *ctx, hxe_time t) { hxe_m328p *m = ctx; hxe_avr_adc_trigger(&m->adc, 2, t); }
+static void trig_timer0(void *ctx, uint8_t rising, hxe_time t) {
+    hxe_m328p *m = ctx;
+    if (rising & 0x02) hxe_avr_adc_trigger(&m->adc, 3, t);     /* OCF0A */
+    if (rising & 0x01) hxe_avr_adc_trigger(&m->adc, 4, t);     /* TOV0 */
+}
+static void trig_timer1(void *ctx, uint8_t rising, hxe_time t) {
+    hxe_m328p *m = ctx;
+    if (rising & 0x04) hxe_avr_adc_trigger(&m->adc, 5, t);     /* OCF1B */
+    if (rising & 0x01) hxe_avr_adc_trigger(&m->adc, 6, t);     /* TOV1 */
+    if (rising & 0x20) hxe_avr_adc_trigger(&m->adc, 7, t);     /* ICF1 */
 }
 
 hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
@@ -160,6 +178,21 @@ hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
                         &m->portb, 3, &m->portd, 3);    /* OC2A = PB3, OC2B = PD3 */
     hxe_avr_usart_init(&m->usart0, "USART0", &m->cpu, &m->data, 0xC0,
                        HXE_M328P_USART_RX, HXE_M328P_USART_UDRE, HXE_M328P_USART_TX);
+    hxe_avr_exint_init(&m->exint, &m->cpu, &m->data, 0x69, 0x3D, 0x3C, 0x68, 0x3B, 0x6B,
+                       &m->portb, &m->portc, &m->portd, &m->portd, 2, &m->portd, 3,   /* INT0 = PD2, INT1 = PD3 */
+                       HXE_M328P_INT0, HXE_M328P_PCINT0);
+    const hxe_net *adc_pins[8] = { &m->portc.net[0], &m->portc.net[1], &m->portc.net[2],
+                                   &m->portc.net[3], &m->portc.net[4], &m->portc.net[5], NULL, NULL };
+    hxe_avr_adc_init(&m->adc, &m->cpu, &m->data, 0x78, HXE_M328P_ADC, adc_pins);   /* ADC6, ADC7: TQFP only, no port pin */
+    hxe_avr_spi_init(&m->spi, &m->cpu, &m->data, 0x4C, HXE_M328P_SPI_STC, &m->portb, 2);   /* SS = PB2 */
+    hxe_avr_twi_init(&m->twi, &m->cpu, &m->data, 0xB8, HXE_M328P_TWI,
+                     &m->portc.net[4], &m->portc.net[5]);   /* SDA = PC4, SCL = PC5 */
+    m->exint.on_int0 = trig_int0;
+    m->exint.on_int0_ctx = m;
+    m->timer0.on_flags = trig_timer0;
+    m->timer0.on_flags_ctx = m;
+    m->timer1.on_flags = trig_timer1;
+    m->timer1.on_flags_ctx = m;
     hxe_space_map_io(&m->data, R_SMCR, "SMCR", sys_read, sys_write, m, R_SMCR);
     hxe_space_map_io(&m->data, R_MCUSR, "MCUSR", sys_read, sys_write, m, R_MCUSR);
     hxe_space_map_io(&m->data, R_MCUCR, "MCUCR", sys_read, sys_write, m, R_MCUCR);
@@ -178,6 +211,9 @@ void hxe_m328p_destroy(hxe_m328p *m) {
     hxe_sched_cancel(m->sched, &m->timer1.ev);
     hxe_sched_cancel(m->sched, &m->timer2.ev);
     hxe_sched_cancel(m->sched, &m->usart0.tx_done);
+    hxe_sched_cancel(m->sched, &m->adc.ev);
+    hxe_sched_cancel(m->sched, &m->spi.done);
+    hxe_sched_cancel(m->sched, &m->twi.done);
     free(m->cpu.bp);
     free(m->cpu.shadow);
     hxe_space_free(&m->data);
