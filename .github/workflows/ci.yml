@@ -34,6 +34,10 @@ jobs:
           dist/hxemu-run/release/hxemu-run --stats --trace D13 tests/fw/blink.hex < /dev/null
           out=$(dist/hxemu-run/release/hxemu-run --analog A0=1.25 tests/fw/adc.hex < /dev/null)
           test "$out" = "A0=256 A1=1023 BG=225 T=292 L=64 F=5 T1=5 "
+          dist/hxemu-run/release/hxemu-run --bme280 21.5,100000,50 tests/fw/bme280.hex < /dev/null | grep -q '^ID 60$'
+          dist/hxemu-run/release/hxemu-run --buzzer D9 --wav "$RUNNER_TEMP/tone.wav" tests/fw/tone.hex < /dev/null
+          test "$(head -c 4 "$RUNNER_TEMP/tone.wav")" = RIFF
+          test "$(stat -c %s "$RUNNER_TEMP/tone.wav")" -gt 40000
       - name: Debug a session through hxemu-dap
         run: |
           hxide build release -t hxemu-dap

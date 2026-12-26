@@ -11,6 +11,9 @@
  *     --analog CH=V     a fixed voltage on an ADC input (A0=2.5, ADC7=1.2); repeatable
  *     --avcc V          AVcc, the ADC's default reference (5 by default)
  *     --aref V          what's on the AREF pin (nothing by default)
+ *     --bme280 T,P,H    a BME280 at 0x76 on the TWI bus: degrees C, Pa, %RH
+ *     --buzzer PIN      a buzzer on PIN; with --wav FILE its sound goes to a
+ *                       WAV file (48 kHz, 16-bit, mono)
  *     --eeprom FILE     the EEPROM's contents: read at the start if FILE exists,
  *                       written back at the end if the firmware changed them
  *     --realtime        keep simulated time with the wall clock (else as fast as it goes)
@@ -18,11 +21,14 @@
  *     -q, --quiet       no warnings from the emulator
  *
  * Exits 0 when the run ends (time up, or the firmware's BREAK), 1 if the
- * EEPROM file can't be written, 2 on bad arguments or firmware that won't load. */
+ * EEPROM or WAV file can't be written, 2 on bad arguments or firmware that won't load. */
 #define _POSIX_C_SOURCE 200809L   /* nanosleep, select, read */
 #include "core/hxe_load.h"
 #include "core/hxe_log.h"
+#include "dev/hxe_bme280.h"
+#include "dev/hxe_buzzer.h"
 #include "dev/hxe_term.h"
+#include "dev/hxe_wav.h"
 #include "mcu/hxe_m328p.h"
 
 #include <stdio.h>
@@ -38,7 +44,7 @@
 static void usage(void) {
     fputs("usage: hxemu-run [--mcu atmega328p] [--clock 16MHz] [--time T] [--uart0 stdio|none]\n"
           "                 [--trace PIN]... [--analog A0=2.5]... [--avcc V] [--aref V]\n"
-          "                 [--eeprom FILE]"
+          "                 [--bme280 T,P,H] [--buzzer PIN [--wav FILE]] [--eeprom FILE]"
           "                 [--realtime] [--stats] [-q] FIRMWARE.hex|.elf\n", stderr);
     exit(2);
 }
@@ -144,7 +150,9 @@ int main(int argc, char **argv) {
     struct { int ch; double v; } analog[8];
     int nanalog = 0;
     double avcc = 5.0, aref = 0.0;
-    const char *eeprom = NULL;
+    const char *eeprom = NULL, *buzzer = NULL, *wav = NULL;
+    double env[3];
+    bool bme = false;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -170,6 +178,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--avcc") && i + 1 < argc) avcc = atof(argv[++i]);
         else if (!strcmp(a, "--aref") && i + 1 < argc) aref = atof(argv[++i]);
         else if (!strcmp(a, "--eeprom") && i + 1 < argc) eeprom = argv[++i];
+        else if (!strcmp(a, "--bme280") && i + 1 < argc) {
+            if (sscanf(argv[++i], "%lf,%lf,%lf", &env[0], &env[1], &env[2]) != 3) usage();
+            bme = true;
+        }
+        else if (!strcmp(a, "--buzzer") && i + 1 < argc) buzzer = argv[++i];
+        else if (!strcmp(a, "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(a, "--realtime")) realtime = true;
         else if (!strcmp(a, "--stats")) stats = true;
         else if (!strcmp(a, "-q") || !strcmp(a, "--quiet")) hxe_log_threshold(HXE_ERROR);
@@ -226,6 +240,27 @@ int main(int argc, char **argv) {
         hxe_net_listen(n, &tr[i].l, on_trace, &tr[i]);
     }
 
+    static hxe_bme280 sensor;
+    if (bme) {
+        hxe_bme280_init(&sensor, "bme280", &s, 0x76);
+        sensor.temp_c = env[0];
+        sensor.press_pa = env[1];
+        sensor.hum_rh = env[2];
+        hxe_i2c_attach(&m->twi.bus, &sensor.i2c);
+    }
+    static hxe_buzzer bz;
+    static hxe_wav wavf;
+    if (wav && !buzzer) { fprintf(stderr, "hxemu-run: --wav needs --buzzer PIN\n"); return 2; }
+    if (buzzer) {
+        hxe_net *n = hxe_m328p_pin(m, buzzer);
+        if (!n) { fprintf(stderr, "hxemu-run: no pin %s\n", buzzer); return 2; }
+        hxe_buzzer_init(&bz, "buzzer", n, &s);
+        if (wav) {
+            if (hxe_wav_open(&wavf, wav)) { fprintf(stderr, "hxemu-run: can't write %s\n", wav); return 2; }
+            hxe_buzzer_stream(&bz, hxe_wav_sink(&wavf), 48000, 480);
+        }
+    }
+
     hxe_runner r = hxe_avr_runner(&m->cpu);
     double w0 = wall();
     while (s.now < limit && m->cpu.state != HXE_AVR_STOPPED) {
@@ -245,6 +280,10 @@ int main(int argc, char **argv) {
                 m->cpu.stop == HXE_AVR_STOP_BREAK ? "; stopped at BREAK" : "");
     }
     int rc = 0;
+    if (wav) {
+        hxe_buzzer_flush(&bz, s.now);
+        if (hxe_wav_close(&wavf)) { fprintf(stderr, "hxemu-run: writing %s failed\n", wav); rc = 1; }
+    }
     if (eeprom && m->ee.dirty) {
         FILE *f = fopen(eeprom, "wb");
         if (!f || fwrite(m->eeprom, 1, sizeof m->eeprom, f) != sizeof m->eeprom) {

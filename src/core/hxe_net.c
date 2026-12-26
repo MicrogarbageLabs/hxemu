@@ -59,3 +59,9 @@ const char *hxe_level_name(hxe_level l) {
     static const char *names[] = { "0", "1", "Z", "X" };
     return l <= HXE_LVL_X ? names[l] : "?";
 }
+
+bool hxe_net_strong(const hxe_net *n) {
+    for (const hxe_net_drv *d = n->drivers; d; d = d->next)
+        if (d->d == HXE_DRIVE_0 || d->d == HXE_DRIVE_1) return true;
+    return false;
+}

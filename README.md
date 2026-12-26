@@ -32,9 +32,15 @@ the whole design and the roadmap). Working now:
   written and say on first use that they aren't modelled yet;
 - SPI and I2C buses that device models attach to, and analog inputs a
   model can drive as a function of time;
+- device models: a BME280 (I2C or SPI, its real register map and
+  timing, readings that the datasheet's compensation turns back into the
+  temperature, pressure and humidity you set), LEDs (lit, dimly lit
+  through a pull-up, PWM brightness), buttons that bounce, and a buzzer
+  whose sound goes out on the audio wire (to a WAV file for now);
 - `hxemu-run`: firmware (Intel HEX or ELF) on the command line, USART0
   on stdin and stdout, pin traces, fixed voltages on ADC inputs, the
-  EEPROM kept in a file between runs;
+  EEPROM kept in a file between runs, a BME280 on the TWI bus, a buzzer
+  recorded to a WAV file;
 - `hxemu-dap`: hxemu as a debug adapter (the Debug Adapter Protocol),
   so hxide's debugger (`HXIDE_LLDB_DAP=path/to/hxemu-dap`, the project's
   program the firmware ELF) or VS Code debugs the firmware: source-line
@@ -43,8 +49,9 @@ the whole design and the roadmap). Working now:
   output pane. Locals need `.debug_info`, which isn't read yet.
 
 Not yet: TWI slave mode, the analog comparator, the clock prescaler,
-power-down and the other deep sleep modes, device models (LED, button, BME280, buzzer), stimulus files,
-the window and sound, a GDB server.
+power-down and the other deep sleep modes, more device models,
+stimulus files and board files, the window and live sound through
+hxmix, a GDB server.
 
 ```sh
 ci/get-hxci.sh                                  # the tests' header, from hxci's release
@@ -52,6 +59,8 @@ hxide test -t lib                               # every suite
 hxide build release -t hxemu-run
 dist/hxemu-run/release/hxemu-run --trace D13 tests/fw/blink.hex
 dist/hxemu-run/release/hxemu-run --analog A0=1.25 tests/fw/adc.hex
+dist/hxemu-run/release/hxemu-run --bme280 21.5,100000,50 tests/fw/bme280.hex
+dist/hxemu-run/release/hxemu-run --buzzer D9 --wav tone.wav tests/fw/tone.hex
 hxide build release -t hxemu-dap
 HXIDE_LLDB_DAP=$PWD/dist/hxemu-dap/release/hxemu-dap hxide   # then debug tests/fw/tick.elf
 ```

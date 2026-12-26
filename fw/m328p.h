@@ -125,6 +125,7 @@
 #define INT1_vect         2
 #define PCINT0_vect       3
 #define WDT_vect          6
+#define TIMER2_COMPA_vect 7
 #define TIMER0_COMPA_vect 14
 #define TIMER0_OVF_vect   16
 #define USART_RX_vect     18

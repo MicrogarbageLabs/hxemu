@@ -325,6 +325,12 @@ PulseView or GTKWave.
   DS18B20), SPI NOR flash, I2C EEPROM, SD card over SPI (backed by an
   image file; hxFAT can format and check it), SSD1306 display, LEDs,
   buttons, rotary encoders.
+  Built so far (`src/dev/`): the BME280 on I2C and SPI, LEDs,
+  bouncing buttons, a buzzer on the audio wire, and a WAV sink. The
+  BME280's raw readings come from inverting the datasheet's integer
+  compensation for the calibration in its NVM, and the tests read them
+  back through the datasheet's floating-point formulas, a different
+  computation.
 - **Host bridges**: UART to a pty or TCP socket, a framebuffer device
   to a window or the existing TUI.
 - **Scripted behaviour**: a model's *inputs* (temperature over time, a

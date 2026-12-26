@@ -47,6 +47,8 @@ void      hxe_net_drive(hxe_net_drv *d, hxe_drive v);               /* resolves 
 hxe_level hxe_net_level(const hxe_net *n);
 /* what a digital input reads: 1 for 1, 0 otherwise (a floating input reads 0) */
 static inline int hxe_net_bit(const hxe_net *n) { return n->level == HXE_LVL_1; }
+/* whether something drives the net strongly (an output), not only a pull-up or pull-down */
+bool      hxe_net_strong(const hxe_net *n);
 const char *hxe_level_name(hxe_level l);
 
 #endif
