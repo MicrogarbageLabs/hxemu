@@ -43,7 +43,8 @@ void hxe_avr_reset(hxe_avr *c, uint16_t ramend) {
     memset(c->r, 0, sizeof c->r);
     c->sreg = 0;
     c->sp = ramend;          /* megaAVR: SP starts at RAMEND */
-    c->pc = 0;
+    c->pc = c->reset_pc & c->pc_mask;
+    c->vec_base = 0;         /* IVSEL clears on reset */
     c->irq_pending = 0;
     c->irq_hold = false;
     c->state = HXE_AVR_RUNNING;
@@ -537,7 +538,7 @@ static int take_irq(hxe_avr *c) {
     uint32_t ret = c->pc;
     push_pc(c, ret);
     c->sreg &= (uint8_t)~HXE_SREG_I;
-    c->pc = ((uint32_t)vec * c->v->vector_words) & c->pc_mask;
+    c->pc = (c->vec_base + (uint32_t)vec * c->v->vector_words) & c->pc_mask;
     shadow_call(c, ret, c->pc, true);
     if (c->hooks.irq_ack) c->hooks.irq_ack(c->hooks.ctx, c, vec);
     return cycles;

@@ -38,7 +38,11 @@ the whole design and the roadmap). Working now:
   through a pull-up, PWM brightness), buttons that bounce, and a buzzer
   whose sound goes out on the audio wire (to a WAV file for now);
 - board files (a chip, its firmware and the parts on its pins and buses,
-  as INI) and stimulus files (button presses, ramps and sine waves on
+  as INI) that can name an Arduino board by its FQBN (`fqbn =
+  arduino:avr:nano`): its chip, clock, fuses, bootloader and pin names
+  (`D13`, `A6`, `LED_BUILTIN`, `SDA`) come straight from the installed
+  Arduino core's `boards.txt` and `pins_arduino.h`, with no import step;
+  and stimulus files (button presses, ramps and sine waves on
   sensors and ADC pins, pin drives, serial input, resets, at set times);
   see `boards/`;
 - `hxemu`: the window (hxui on X11). The chip's pins lit by level, a
@@ -56,7 +60,10 @@ the whole design and the roadmap). Working now:
   registers, every I/O register by name, globals, and USART0 in the
   output pane. Locals need `.debug_info`, which isn't read yet.
 
-Not yet: TWI slave mode, the analog comparator, the clock prescaler,
+Not yet: Arduino sketches tried for real (they need arduino-cli or
+avr-gcc, which aren't here; the Arduino tests use a stand-in core in
+`tests/arduino/`), Arduino boards on chips other than the ATmega328P,
+TWI slave mode, the analog comparator, the clock prescaler,
 power-down and the other deep sleep modes, more device models,
 several chips on one board, displays and the logic analyser in the
 window, a Windows build of the window, a GDB server.

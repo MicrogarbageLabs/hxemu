@@ -147,11 +147,38 @@ hxe_board_dev *hxe_board_dev_get(hxe_board *b, const char *name) {
     return NULL;
 }
 
+static hxe_avr_port *port_of(hxe_board *b, char port) {
+    return port == 'B' ? &b->chip->portb : port == 'C' ? &b->chip->portc : port == 'D' ? &b->chip->portd : NULL;
+}
+
 hxe_net *hxe_board_pin(hxe_board *b, const char *name) {
     size_t n = strlen(b->chip_name);
     if (!strncmp(name, b->chip_name, n) && name[n] == '.') name += n + 1;
     if (strchr(name, '.')) return NULL;
+    if (b->ard) {
+        const hxe_arduino_pin *p = hxe_arduino_pin_get(b->ard, name);
+        if (p) {
+            hxe_avr_port *port = port_of(b, p->port);
+            return port && p->bit >= 0 && p->bit < 8 ? &port->net[p->bit] : NULL;   /* analog only: no net */
+        }
+        if (name[0] == 'P') return hxe_m328p_pin(b->chip, name);               /* PB5 still works */
+        return NULL;
+    }
     return hxe_m328p_pin(b->chip, name);
+}
+
+const char *hxe_board_pin_alias(hxe_board *b, const char *chip_pin) {
+    if (!chip_pin || chip_pin[0] != 'P' || !chip_pin[1] || !chip_pin[2]) return "";
+    if (b->ard) {
+        const char *a = hxe_arduino_pin_name(b->ard, chip_pin[1], chip_pin[2] - '0');
+        return a ? a : "";
+    }
+    static const char *map[][2] = { { "PD0", "D0" }, { "PD1", "D1" }, { "PD2", "D2" }, { "PD3", "D3" }, { "PD4", "D4" },
+        { "PD5", "D5" }, { "PD6", "D6" }, { "PD7", "D7" }, { "PB0", "D8" }, { "PB1", "D9" }, { "PB2", "D10" },
+        { "PB3", "D11" }, { "PB4", "D12" }, { "PB5", "D13" }, { "PC0", "A0" }, { "PC1", "A1" }, { "PC2", "A2" },
+        { "PC3", "A3" }, { "PC4", "A4" }, { "PC5", "A5" } };
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) if (!strcmp(map[i][0], chip_pin)) return map[i][1];
+    return "";
 }
 
 static hxe_uart_frame usart_format(void *ctx) {
@@ -292,10 +319,12 @@ static int build_device(hxe_board *b, hxe_ini_section *s, char *err, size_t errl
         size_t n = strlen(b->chip_name);
         if (!strncmp(p, b->chip_name, n) && p[n] == '.') p += n + 1;
         int ch = -1;
-        if ((p[0] == 'A' && p[1] >= '0' && p[1] <= '5' && !p[2])) ch = p[1] - '0';
+        const hxe_arduino_pin *ap = b->ard ? hxe_arduino_pin_get(b->ard, p) : NULL;
+        if (ap && ap->adc >= 0) ch = ap->adc;
+        else if (p[0] == 'A' && p[1] >= '0' && p[1] <= '7' && !p[2]) ch = p[1] - '0';
         else if (!strncmp(p, "ADC", 3) && p[3] >= '0' && p[3] <= '7' && !p[4]) ch = p[3] - '0';
         else if (!strncmp(p, "PC", 2) && p[2] >= '0' && p[2] <= '5' && !p[3]) ch = p[2] - '0';
-        if (ch < 0) return fail(err, errlen, "%s:%d: %s isn't an ADC input (A0-A5, ADC6, ADC7)", AT(s, pk), pk->value);
+        if (ch < 0) return fail(err, errlen, "%s:%d: %s isn't an ADC input (A0-A7, ADC6, ADC7)", AT(s, pk), pk->value);
         d->channel = ch;
         if (ch < 6) d->net = &b->chip->portc.net[ch];         /* ADC0-5 are PC0-5; ADC6, 7 have no port pin */
         hxe_param_set(&d->p[0], 0.0);
@@ -345,14 +374,45 @@ int hxe_board_build(hxe_board *b, char *err, size_t errlen) {
     /* [chip] (the command line's) overrides the board's chip, whatever its name */
 #define CHIPKEY(key) chipkey(over, chip, key)
 #define CHIPSEC(key) chipsec(over, chip, key)
-    hxe_ini_key *k = CHIPKEY("type");
+    hxe_ini_key *k, *fk = CHIPKEY("fqbn");
+    if (fk) {
+        b->ard = calloc(1, sizeof *b->ard);
+        if (!b->ard) return fail(err, errlen, "out of memory");
+        hxe_ini_key *dk = CHIPKEY("arduino");
+        char *dir = dk ? join(CHIPSEC("arduino")->dir, dk->value) : NULL;
+        char aerr[400];
+        int rc = hxe_arduino_load(b->ard, fk->value, dir, aerr, sizeof aerr);
+        free(dir);
+        if (rc) return fail(err, errlen, "%s:%d: %s", fk->file, fk->line, aerr);
+        if (strcmp(b->ard->mcu, "atmega328p") && strcmp(b->ard->mcu, "atmega328"))
+            return fail(err, errlen, "%s:%d: %s is an %s; the ATmega328P is the only chip modelled so far", fk->file, fk->line,
+                        fk->value, b->ard->mcu[0] ? b->ard->mcu : "unknown chip");
+        if (b->ard->variant_err[0]) return fail(err, errlen, "%s:%d: %s", fk->file, fk->line, b->ard->variant_err);
+    } else if (CHIPKEY("arduino") || CHIPKEY("bootloader")) {
+        k = CHIPKEY("arduino") ? CHIPKEY("arduino") : CHIPKEY("bootloader");
+        return fail(err, errlen, "%s:%d: %s goes with fqbn", k->file, k->line, k->key);
+    }
+    k = CHIPKEY("type");
     if (k && strcmp(k->value, "atmega328p"))
         return fail(err, errlen, "%s:%d: no chip %s (atmega328p is the one so far)", k->file, k->line, k->value);
-    uint64_t hz = 16000000;
+    uint64_t hz = b->ard && b->ard->f_cpu ? b->ard->f_cpu : 16000000;
     if ((k = CHIPKEY("clock")) && hxe_parse_hz(k->value, &hz))
         return fail(err, errlen, "%s:%d: clock is a frequency (16MHz)", k->file, k->line);
     b->chip = hxe_m328p_create(&b->sched, hz);
     if (!b->chip) return fail(err, errlen, "out of memory");
+    bool want_boot = b->ard && b->ard->bootloader[0];
+    if ((k = CHIPKEY("bootloader"))) {
+        if (parse_bool(k->value, &want_boot)) return fail(err, errlen, "%s:%d: bootloader is yes or no", k->file, k->line);
+        if (want_boot && !b->ard->bootloader[0])
+            return fail(err, errlen, "%s:%d: %s has no bootloader file in its core", k->file, k->line, b->ard->fqbn);
+    }
+    if (b->ard) {
+        if (b->ard->lfuse >= 0) b->chip->lfuse = (uint8_t)b->ard->lfuse;
+        if (b->ard->hfuse >= 0) b->chip->hfuse = (uint8_t)b->ard->hfuse;
+        if (b->ard->efuse >= 0) b->chip->efuse = (uint8_t)b->ard->efuse;
+        if (!want_boot) b->chip->hfuse |= 0x01;          /* no bootloader: reset starts at 0, as on a chip flashed by ISP */
+        hxe_m328p_reset(b->chip, HXE_M328P_PORF);
+    }
     b->runner = hxe_avr_runner(&b->chip->cpu);
     hxe_term_init(&b->console, &b->sched);
     b->console.fmt = usart_format;
@@ -375,6 +435,18 @@ int hxe_board_build(hxe_board *b, char *err, size_t errlen) {
         long n = hxe_load_file(path, b->chip->flash, sizeof b->chip->flash, 0x800000, lerr, sizeof lerr);
         free(path);
         if (n <= 0) return fail(err, errlen, "%s:%d: %s", k->file, k->line, lerr);
+        long boot = (long)hxe_m328p_boot_start(b->chip) * 2;
+        if (want_boot && n > boot) {
+            want_boot = false;                            /* a .with_bootloader.hex: it brought its own */
+        } else if (want_boot && b->ard->max_size && n > b->ard->max_size) {
+            return fail(err, errlen, "%s:%d: the firmware is %ld bytes; %s leaves %ld for a sketch beside its bootloader",
+                        k->file, k->line, n, b->ard->name[0] ? b->ard->name : b->ard->fqbn, b->ard->max_size);
+        }
+        if (want_boot) {
+            n = hxe_load_file(b->ard->bootloader, b->chip->flash, sizeof b->chip->flash, 0x800000, lerr, sizeof lerr);
+            if (n <= 0) return fail(err, errlen, "%s: %s", b->ard->bootloader, lerr);
+            b->bootloader = true;
+        }
     } else {
         return fail(err, errlen, "no firmware: the chip's firmware key, or a file on the command line");
     }
@@ -605,7 +677,7 @@ int hxe_board_stimulus(hxe_board *b, const char *text, const char *name, char *e
                 if (!e.text) return fail(err, errlen, "%s:%d: what to type goes in double quotes", name, line);
             } else {
                 e.kind = HXE_STIM_PIN;
-                e.net = hxe_m328p_pin(b->chip, what);
+                e.net = hxe_board_pin(b, what);
                 if (!e.net) return fail(err, errlen, "%s:%d: no pin %s on %s", name, line, what, b->chip_name);
                 if (!value) return fail(err, errlen, "%s:%d: %s = 0, 1 or z", name, line, what);
                 if (!strcmp(value, "0")) e.drive = HXE_DRIVE_0;
@@ -702,6 +774,7 @@ void hxe_board_free(hxe_board *b) {
     free(b->stim);
     hxe_m328p_destroy(b->chip);
     free(b->eeprom_path);
+    free(b->ard);
     hxe_ini_free(&b->ini);
     free(b);
 }

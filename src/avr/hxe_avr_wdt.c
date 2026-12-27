@@ -49,7 +49,7 @@ static uint8_t wdt_read(void *dev, unsigned reg, const hxe_access *a) {
     hxe_avr_wdt *w = dev;
     (void)reg; (void)a;
     uint8_t v = w->wdtcsr;
-    if (hxe_sched_now(w->sched) <= w->wdce_until) v |= WDCE;
+    if (w->wdce_until && hxe_sched_now(w->sched) <= w->wdce_until) v |= WDCE;
     return v;
 }
 
@@ -61,7 +61,7 @@ static void wdt_write(void *dev, unsigned reg, uint8_t v, const hxe_access *a) {
     uint8_t r = w->wdtcsr;
     if (v & WDIF) r &= (uint8_t)~WDIF;          /* write 1 to clear */
     r = (uint8_t)((r & ~WDIE) | (v & WDIE));
-    if (now <= w->wdce_until) {                 /* inside the timed sequence: WDE and the timeout */
+    if (w->wdce_until && now <= w->wdce_until) {   /* inside the timed sequence: WDE and the timeout */
         r = (uint8_t)((r & ~(WDE | WDP)) | (v & (WDE | WDP)));
         w->wdce_until = 0;
     } else if ((v & (WDCE | WDE)) == (WDCE | WDE)) {
@@ -71,6 +71,7 @@ static void wdt_write(void *dev, unsigned reg, uint8_t v, const hxe_access *a) {
         r |= v & WDE;                           /* setting WDE needs no sequence */
     }
     if (*w->mcusr & WDRF) r |= WDE;             /* WDRF holds WDE on */
+    if (w->always_on) r = (uint8_t)((r | WDE) & ~WDIE);   /* WDTON: reset mode, always */
     w->wdtcsr = r;
     if (!was && running(w)) w->start = now;
     irqs(w);
@@ -85,7 +86,7 @@ void hxe_avr_wdt_ack(hxe_avr_wdt *w, int vec) {
 }
 
 void hxe_avr_wdt_reset(hxe_avr_wdt *w) {
-    w->wdtcsr = (*w->mcusr & WDRF) ? WDE : 0;
+    w->wdtcsr = (*w->mcusr & WDRF) || w->always_on ? WDE : 0;
     w->wdce_until = 0;
     w->start = hxe_sched_now(w->sched);
     irqs(w);

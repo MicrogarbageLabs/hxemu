@@ -44,6 +44,12 @@ for path in sys.argv[1:]:
         print("    " + ", ".join("0x%02X" % b for b in data[i:i + 16]) + ",")
     print("};")
 PY
+# the stand-in bootloader, at the boot section (byte 0x7E00), into the test Arduino core
+boot_dir=tests/arduino/packages/arduino/hardware/avr/1.8.6/bootloaders/standin
+mkdir -p "$boot_dir"
+"$CC" $FLAGS -c fw/boot/boot.S -o fw/build/boot.o
+"$CC" $FLAGS -fuse-ld=lld -Wl,-T,fw/boot/boot.ld fw/build/boot.o -o fw/build/boot.elf
+python3 -I tools/elf2hex.py fw/build/boot.elf > "$boot_dir/boot_atmega328p.hex"
 # where sleep_cpu() is, for the debugger test that stops inside it (inlined into main)
 echo "#define FW_SLEEP_LINE $(grep -n 'void sleep_cpu' fw/m328p.h | cut -d: -f1)" >> tests/fw_debug.h
 echo "built: ${names[*]}"

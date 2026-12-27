@@ -21,6 +21,8 @@ typedef struct hxe_args {
 #define HXE_ARGS_USAGE \
     "  --board FILE      the board file\n" \
     "  --stimulus FILE   timed events: button presses, voltages, serial input\n" \
+    "  --fqbn FQBN       an Arduino board (arduino:avr:uno), from its installed core\n" \
+    "  --arduino DIR     where that core is (else ~/.arduino15 and the usual places)\n" \
     "  --mcu NAME        the chip (atmega328p)\n" \
     "  --clock HZ        its clock (16MHz)\n" \
     "  --trace PIN       print each change on PIN; repeatable\n" \

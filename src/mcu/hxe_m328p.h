@@ -4,7 +4,9 @@
  * Modelled so far: ports B, C and D; external and pin-change interrupts;
  * Timer0, Timer1 and Timer2 (synchronous; Timer2's 32 kHz crystal mode and
  * Timer1's input capture pin not yet); USART0; SPI; TWI as master; the ADC;
- * the watchdog; the EEPROM; resets (power-on, external, watchdog); sleep
+ * the watchdog; the EEPROM; resets (power-on, external, watchdog); the
+ * fuses that change behaviour (BOOTRST and BOOTSZ: where reset starts;
+ * WDTON; IVSEL in MCUCR to move the vectors); sleep
  * (every mode acts as idle); MCUCR.PUD; the general-purpose I/O registers. The other
  * peripherals' registers exist and keep what is written, and the first access
  * to each says that peripheral isn't modelled yet, so firmware runs and the
@@ -54,6 +56,8 @@ typedef struct hxe_m328p {
     hxe_avr_eeprom ee;             /* over eeprom[] */
     bool           pud;
     uint8_t        smcr, mcucr, mcusr;
+    uint8_t        lfuse, hfuse, efuse; /* the fuses: set them, then hxe_m328p_reset (power-on) */
+    hxe_time       ivce_until;          /* MCUCR's IVCE window */
     uint8_t        store[0x100];     /* registers of peripherals not modelled yet */
     uint8_t        reported[0x900 / 8];
 } hxe_m328p;
@@ -70,5 +74,8 @@ void       hxe_m328p_reset(hxe_m328p *m, uint8_t cause);
 /* a pin by its name: "PB5", or the Arduino Uno's "D13", "A0" */
 hxe_net   *hxe_m328p_pin(hxe_m328p *m, const char *name);
 const char *hxe_m328p_reg_name(uint16_t addr);  /* NULL if none */
+/* the boot section's start in words, from the high fuse's BOOTSZ: 0x3F00
+ * (256 words) to 0x3800 (2048 words) */
+uint32_t   hxe_m328p_boot_start(const hxe_m328p *m);
 
 #endif

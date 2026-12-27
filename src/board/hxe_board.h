@@ -9,7 +9,11 @@
  *   time     = 2s                     ; optional: stop after this much simulated time
  *
  *   [chip.u1]
- *   type     = atmega328p
+ *   fqbn     = arduino:avr:nano       ; an Arduino board: chip, clock, fuses, bootloader and
+ *                                     ; pin names straight from its installed core (optional)
+ *   arduino  = ~/.arduino15           ; where that core is, if not in the usual places
+ *   bootloader = yes                  ; with fqbn: its bootloader beside the sketch (default yes)
+ *   type     = atmega328p             ; without fqbn (or to check it)
  *   clock    = 16MHz
  *   firmware = sketch.hex             ; .hex or .elf
  *   eeprom   = eeprom.bin             ; optional: kept between runs
@@ -30,8 +34,9 @@
  *   pullup:  pin = u1.PC4  (a resistor to the supply; pulldown, to ground)
  *   probe:   pin = u1.PB5  (prints every change)
  *
- * Pins are named as the chip names them (PB5) or as the Uno does (D13, A0),
- * with or without the chip's name in front. Keys nobody reads are reported,
+ * Pins are named as the chip names them (PB5) or as Arduino does (D13, A0,
+ * LED_BUILTIN, SDA): with fqbn, as that board's variant (pins_arduino.h)
+ * names them; without, as the Uno does. The chip's name may go in front. Keys nobody reads are reported,
  * so a typo doesn't pass silently.
  *
  * A stimulus file is a list of timed events, one a line, in any order:
@@ -48,6 +53,7 @@
 #ifndef HXE_BOARD_H
 #define HXE_BOARD_H
 
+#include "board/hxe_arduino.h"
 #include "board/hxe_ini.h"
 #include "core/hxe_param.h"
 #include "dev/hxe_bme280.h"
@@ -104,6 +110,8 @@ struct hxe_board {
     hxe_sched      sched;
     hxe_m328p     *chip;
     char           chip_name[32];
+    hxe_arduino   *ard;          /* the Arduino board definition (fqbn), or NULL */
+    bool           bootloader;   /* its bootloader was loaded */
     hxe_runner     runner;
     hxe_term       console;      /* on USART0: set console.out to see its output */
     hxe_board_dev **devs;
@@ -132,6 +140,9 @@ int  hxe_board_stimulus(hxe_board *b, const char *text, const char *name, char *
 int  hxe_board_stimulus_file(hxe_board *b, const char *path, char *err, size_t errlen);
 hxe_board_dev *hxe_board_dev_get(hxe_board *b, const char *name);
 hxe_net *hxe_board_pin(hxe_board *b, const char *name);
+/* the Arduino name for a chip pin ("PB5" -> "D13"): the variant's, else the
+ * Uno's; "" if it has none */
+const char *hxe_board_pin_alias(hxe_board *b, const char *chip_pin);
 /* run until t, a stimulus stop, or the firmware's BREAK; returns the time reached */
 hxe_time hxe_board_run(hxe_board *b, hxe_time t);
 /* the end: WAV files closed, the EEPROM saved if it changed; 0, or -1 with err */

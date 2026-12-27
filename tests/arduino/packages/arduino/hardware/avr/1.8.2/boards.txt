@@ -1,0 +1,5 @@
+# An older version, with wrong values: the reader must pick 1.8.6.
+uno.name=Arduino Uno (old)
+uno.build.mcu=atmega8
+uno.build.f_cpu=1000000L
+uno.build.variant=standard

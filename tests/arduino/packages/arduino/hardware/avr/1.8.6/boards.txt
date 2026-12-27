@@ -1,0 +1,49 @@
+# tests/arduino/.../avr/1.8.6/boards.txt -- written for hxemu's tests in the
+# format of an Arduino AVR core's boards.txt (not a copy of it).
+
+menu.cpu=Processor
+
+uno.name=Arduino Uno
+uno.upload.maximum_size=32256
+uno.bootloader.low_fuses=0xFF
+uno.bootloader.high_fuses=0xDE
+uno.bootloader.extended_fuses=0xFD
+uno.bootloader.file=standin/boot_{build.mcu}.hex
+uno.build.mcu=atmega328p
+uno.build.f_cpu=16000000L
+uno.build.variant=standard
+
+nano.name=Arduino Nano
+nano.build.f_cpu=16000000L
+nano.build.variant=eightanaloginputs
+nano.bootloader.low_fuses=0xFF
+nano.bootloader.extended_fuses=0xFD
+nano.menu.cpu.atmega328=ATmega328P
+nano.menu.cpu.atmega328.upload.maximum_size=30720
+nano.menu.cpu.atmega328.bootloader.high_fuses=0xDE
+nano.menu.cpu.atmega328.bootloader.file=standin/boot_atmega328p.hex
+nano.menu.cpu.atmega328.build.mcu=atmega328p
+nano.menu.cpu.atmega328old=ATmega328P (Old Bootloader)
+nano.menu.cpu.atmega328old.upload.maximum_size=30720
+nano.menu.cpu.atmega328old.bootloader.high_fuses=0xDA
+nano.menu.cpu.atmega328old.bootloader.file=atmega/not_in_this_core.hex
+nano.menu.cpu.atmega328old.build.mcu=atmega328p
+
+pro.name=Arduino Pro or Pro Mini
+pro.build.variant=standard
+pro.build.mcu=atmega328p
+pro.menu.cpu.16MHzatmega328=ATmega328P (5V, 16 MHz)
+pro.menu.cpu.16MHzatmega328.build.f_cpu=16000000L
+pro.menu.cpu.8MHzatmega328=ATmega328P (3.3V, 8 MHz)
+pro.menu.cpu.8MHzatmega328.build.f_cpu=8000000L
+
+mega.name=Arduino Mega 2560
+mega.build.mcu=atmega2560
+mega.build.f_cpu=16000000L
+mega.build.variant=mega
+
+hxwdt.name=A board with WDTON programmed
+hxwdt.build.mcu=atmega328p
+hxwdt.build.f_cpu=16000000L
+hxwdt.build.variant=standard
+hxwdt.bootloader.high_fuses=0xC9

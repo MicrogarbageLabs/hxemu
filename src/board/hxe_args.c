@@ -31,7 +31,7 @@ void hxe_args_init(hxe_args *a) {
 int hxe_args_take(hxe_args *a, int argc, char **argv, int *i) {
     const char *o = argv[*i], *v = *i + 1 < argc ? argv[*i + 1] : NULL;
     static const struct { const char *opt, *key; } chip[] = {
-        { "--mcu", "type" }, { "--clock", "clock" }, { "--avcc", "avcc" }, { "--aref", "aref" }, { "--eeprom", "eeprom" } };
+        { "--mcu", "type" }, { "--fqbn", "fqbn" }, { "--arduino", "arduino" }, { "--clock", "clock" }, { "--avcc", "avcc" }, { "--aref", "aref" }, { "--eeprom", "eeprom" } };
     for (size_t k = 0; k < sizeof chip / sizeof chip[0]; k++) {
         if (strcmp(o, chip[k].opt)) continue;
         if (!v) { snprintf(a->err, sizeof a->err, "%s needs a value", o); return -1; }

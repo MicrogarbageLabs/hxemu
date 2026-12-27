@@ -12,7 +12,9 @@
  * WDE can't be turned off while WDRF is set. After a watchdog reset WDE is
  * still set (WDRF forces it) and the timeout is back to 16 ms, so firmware that
  * doesn't clear WDRF and stop the watchdog early resets again and again, as on
- * the chip. Changing the timeout doesn't restart the count, so a shorter one
+ * the chip. With the WDTON fuse programmed (always_on) it runs from reset in
+ * reset mode and WDE can't be cleared; the timeout still changes by the timed
+ * sequence. Changing the timeout doesn't restart the count, so a shorter one
  * can expire at once; the datasheet's advice to WDR first holds here too. */
 #ifndef HXE_AVR_WDT_H
 #define HXE_AVR_WDT_H
@@ -31,6 +33,7 @@ typedef struct hxe_avr_wdt {
     hxe_time   start;            /* the count's zero: enable or WDR */
     hxe_time   wdce_until;       /* the timed sequence's window ends */
     uint64_t   resets;           /* watchdog resets so far */
+    bool       always_on;        /* the WDTON fuse programmed: on from reset, reset mode, can't be stopped */
 } hxe_avr_wdt;
 
 void hxe_avr_wdt_init(hxe_avr_wdt *w, hxe_avr *cpu, hxe_space *data, uint16_t wdtcsr, int vec,

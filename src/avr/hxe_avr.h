@@ -88,6 +88,8 @@ struct hxe_avr {
     uint8_t   sreg;
     uint16_t  sp;
     uint32_t  pc;            /* in words */
+    uint32_t  reset_pc;      /* where reset starts, in words: 0, or a boot section (BOOTRST) */
+    uint32_t  vec_base;      /* where the vectors are, in words: 0, or a boot section (IVSEL) */
 
     const uint8_t *flash;    /* the program space, little-endian words */
     uint32_t  flash_size;    /* bytes, a power of two */

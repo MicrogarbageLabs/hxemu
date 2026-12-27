@@ -92,7 +92,7 @@ static uint8_t sys_read(void *dev, unsigned reg, const hxe_access *a) {
     switch (reg) {
     case R_SMCR:  return m->smcr;
     case R_MCUSR: return m->mcusr;
-    default:      return m->mcucr;
+    default:      return m->mcucr;                        /* IVCE reads 0 */
     }
 }
 
@@ -103,7 +103,12 @@ static void sys_write(void *dev, unsigned reg, uint8_t v, const hxe_access *a) {
     case R_SMCR: m->smcr = v & 0x0F; break;
     case R_MCUSR: m->mcusr &= v; break;                 /* flags clear by writing 0 */
     default: {
-        m->mcucr = v & 0x73;
+        hxe_time now = hxe_sched_now(m->sched);
+        uint8_t ivsel = m->mcucr & 0x02;
+        if (v & 0x01) m->ivce_until = now + 4 * m->cpu.period;      /* IVCE: IVSEL may change for 4 cycles */
+        else if (m->ivce_until && now <= m->ivce_until) { ivsel = v & 0x02; m->ivce_until = 0; }
+        m->mcucr = (uint8_t)((v & 0x70) | ivsel);
+        m->cpu.vec_base = ivsel ? hxe_m328p_boot_start(m) : 0;
         bool pud = v & 0x10;
         if (pud != m->pud) {
             m->pud = pud;
@@ -203,11 +208,19 @@ hxe_m328p *hxe_m328p_create(hxe_sched *s, uint64_t hz) {
     hxe_space_map_io(&m->data, R_MCUSR, "MCUSR", sys_read, sys_write, m, R_MCUSR);
     hxe_space_map_io(&m->data, R_MCUCR, "MCUCR", sys_read, sys_write, m, R_MCUCR);
     m->mcusr = 0x01;                                    /* PORF: a power-on reset */
+    m->lfuse = 0xFF; m->hfuse = 0xD9; m->efuse = 0xFF;  /* reset at 0, no WDTON (the clock is whatever the board says) */
     m->store[0x66] = 0x80;                              /* OSCCAL: a typical factory value */
     return m;
 }
 
+uint32_t hxe_m328p_boot_start(const hxe_m328p *m) {
+    return 0x4000u - (256u << (3 - ((m->hfuse >> 1) & 3)));
+}
+
 void hxe_m328p_reset(hxe_m328p *m, uint8_t cause) {
+    m->cpu.reset_pc = (m->hfuse & 0x01) ? 0 : hxe_m328p_boot_start(m);   /* BOOTRST programmed (0): the boot section */
+    m->wdt.always_on = !(m->hfuse & 0x10);                              /* WDTON programmed */
+    m->ivce_until = 0;
     m->mcusr = cause == HXE_M328P_PORF ? HXE_M328P_PORF : (uint8_t)(m->mcusr | cause);
     m->smcr = m->mcucr = 0;
     m->pud = false;

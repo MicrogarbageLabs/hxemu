@@ -327,13 +327,12 @@ static const char *dip28[28] = {
     "PC6", "PD0", "PD1", "PD2", "PD3", "PD4", "VCC", "GND", "PB6", "PB7", "PD5", "PD6", "PD7", "PB0",
     "PB1", "PB2", "PB3", "PB4", "PB5", "AVCC", "AREF", "GND", "PC0", "PC1", "PC2", "PC3", "PC4", "PC5",
 };
-static const char *uno_name(const char *pin) {
-    static const char *map[][2] = { { "PD0", "D0" }, { "PD1", "D1" }, { "PD2", "D2" }, { "PD3", "D3" }, { "PD4", "D4" },
-        { "PD5", "D5" }, { "PD6", "D6" }, { "PD7", "D7" }, { "PB0", "D8" }, { "PB1", "D9" }, { "PB2", "D10" },
-        { "PB3", "D11" }, { "PB4", "D12" }, { "PB5", "D13" }, { "PC0", "A0" }, { "PC1", "A1" }, { "PC2", "A2" },
-        { "PC3", "A3" }, { "PC4", "A4" }, { "PC5", "A5" }, { "PC6", "RESET" }, { "PB6", "XTAL1" }, { "PB7", "XTAL2" } };
-    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) if (!strcmp(map[i][0], pin)) return map[i][1];
-    return "";
+/* a chip pin's other name: the board's Arduino name (D13, A0), or what the pin is for */
+static const char *alias(app *a, const char *pin) {
+    if (!strcmp(pin, "PC6")) return "RESET";
+    if (!strcmp(pin, "PB6")) return "XTAL1";
+    if (!strcmp(pin, "PB7")) return "XTAL2";
+    return hxe_board_pin_alias(a->b, pin);
 }
 
 #define PIN_PITCH HXU_DP(25)
@@ -353,8 +352,9 @@ static void draw_board(hxu_surface *s, hxu_canvas *c) {
     app *a = hxu_user(s);
     hxu_rect r = hxu_bounds(s);
     hxu_fill(c, r, HXU_DP(8), C_PCB);
-    textf(a, c, HXU_DP(13), HXU_DP(14), HXU_DP(24), HXU_RGBA(255, 255, 255, 170), "%s  ATmega328P  %.0f MHz",
-          a->b->chip_name, 1e15 / (double)a->b->chip->cpu.period / 1e6);
+    textf(a, c, HXU_DP(13), HXU_DP(14), HXU_DP(24), HXU_RGBA(255, 255, 255, 170), "%s  %s%sATmega328P  %.0f MHz%s",
+          a->b->chip_name, a->b->ard ? a->b->ard->name : "", a->b->ard ? "  " : "",
+          1e15 / (double)a->b->chip->cpu.period / 1e6, a->b->bootloader ? "  with its bootloader" : "");
     hxu_rect body = { CHIP_X, CHIP_Y, CHIP_W, PIN_PITCH * 14 + HXU_DP(10) };
     hxu_shadow(c, body, HXU_DP(4), HXU_DP(10), HXU_RGBA(0, 0, 0, 140));
     hxu_fill(c, body, HXU_DP(4), C_CHIP);
@@ -385,7 +385,7 @@ static void draw_board(hxu_surface *s, hxu_canvas *c) {
             if (p) hxu_stroke(c, leg, HXU_DP(2), HXU_DP(2), p->color);
         }
         char label[24];
-        const char *uno = n ? uno_name(dip28[i]) : "";
+        const char *uno = n ? alias(a, dip28[i]) : "";
         snprintf(label, sizeof label, left ? "%s %s" : "%s %s", left ? uno : dip28[i], left ? dip28[i] : uno);
         hxu_color lc = n ? HXU_RGBA(255, 255, 255, 210) : HXU_RGBA(255, 255, 255, 110);
         if (left) {
@@ -402,9 +402,8 @@ static void draw_board(hxu_surface *s, hxu_canvas *c) {
 static const char *pin_label(app *a, const hxe_net *n) {
     static char buf[24];
     if (!n || !n->name) return "";
-    const char *u = uno_name(n->name);
+    const char *u = alias(a, n->name);
     snprintf(buf, sizeof buf, "%s%s%s", u, *u ? " " : "", n->name);
-    (void)a;
     return buf;
 }
 

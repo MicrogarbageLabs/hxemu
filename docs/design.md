@@ -538,6 +538,19 @@ pin   = uno.D13
 trace = yes
 ```
 
+An **Arduino board** is named by its FQBN in the chip's section
+(`fqbn = arduino:avr:nano:cpu=atmega328old`), and hxemu reads the
+installed core directly each time, with no import step: from
+`boards.txt`, the chip, the clock, the fuses (`BOOTRST` and `BOOTSZ`
+start reset in the boot section, `WDTON` keeps the watchdog on) and the
+bootloader, which is loaded beside the sketch, so a power-on goes
+straight to the sketch and the reset button waits in the bootloader
+first, as on the board; from the variant's `pins_arduino.h`, the pin
+names. The core is found where arduino-cli puts it (`~/.arduino15`,
+`$ARDUINO_DIRECTORIES_DATA`) or where `arduino =` says. The parts stay
+in hxemu's file: Arduino's files say what the board is, not what is
+wired to it.
+
 Device types so far: `bme280`, `led`, `button`, `buzzer` (with a `wav`
 file), `analog` (a voltage on an ADC pin), `pullup`, `pulldown`, and
 `probe` (prints a pin's changes). A key nothing reads is an error with its

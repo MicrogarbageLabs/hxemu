@@ -32,7 +32,7 @@ static uint8_t ee_read(void *dev, unsigned reg, const hxe_access *a) {
     switch (reg) {
     case R_EECR: {
         uint8_t v = e->eecr & (uint8_t)~EEMPE;
-        if (hxe_sched_now(e->sched) <= e->eempe_until) v |= EEMPE;
+        if (e->eempe_until && hxe_sched_now(e->sched) <= e->eempe_until) v |= EEMPE;
         if (e->writing) v |= EEPE;
         (void)a;
         return v;
@@ -49,7 +49,7 @@ static void ee_write(void *dev, unsigned reg, uint8_t v, const hxe_access *a) {
     hxe_time now = hxe_sched_now(e->sched);
     switch (reg) {
     case R_EECR: {
-        bool armed = now <= e->eempe_until;
+        bool armed = e->eempe_until && now <= e->eempe_until;
         e->eecr = (uint8_t)((e->eecr & EEPE) | (v & (0x30 | EERIE)));
         if (e->writing) { e->eecr &= (uint8_t)~0x30; e->eecr |= (uint8_t)(e->w_mode << 4); }   /* EEPM fixed meanwhile */
         if ((v & EEPE) && armed && !e->writing) {
