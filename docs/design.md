@@ -594,9 +594,17 @@ no AVR support, and the emulator knows more than a GDB server can say.
 What `hxemu-dap` gives (built, milestone 1):
 
 - **launch** takes the firmware ELF as `program`; its DWARF line tables
-  give the source lines and its symbols the names. `args` are hxemu
-  options (`--clock`, `--mcu`). USART0's output arrives as output
-  events, in hxide's output pane.
+  give the source lines and its symbols the names. `args` are the board
+  options `hxemu-run` takes (`--board`, `--fqbn`, `--stimulus`,
+  `--mcu`, `--clock`, the quick parts), relative paths against `cwd`,
+  and the board is built the same way; `program` replaces the board's
+  firmware key. hxide sends the project's `args =` there, so a project
+  names its board with no change to hxide. USART0's output arrives as
+  output events, in hxide's output pane, and part traces as console
+  lines. The stimulus's `stop`, or the board's `time`, ends the session.
+- **Behind a bootloader** (an FQBN whose core has one), reset starts in
+  the bootloader, as on the board; stop-on-entry runs it and stops where
+  it jumps to the sketch at address 0.
 - **Breakpoints** on source lines (a line with no code slides to the
   next one that has some), set as the core's breakpoint bitmap.
 - **Backtraces from a shadow call stack.** AVR compilers emit no unwind
@@ -782,10 +790,19 @@ hxide plans to reach real microcontrollers over SWD through probe-rs.
 If hxemu also answers as a probe there, one hxide project can switch
 between a board on the desk and an emulated one.
 
-A later step is an hxide "run on hxemu" target kind that picks
+The board description goes in the project's `args =` (`--fqbn
+arduino:avr:uno`, `--board board.cfg`), which hxide already sends in
+the launch request. The adapter was checked on an unmodified Blink built
+by arduino-cli, driven over a pipe with hxide's requests: a breakpoint
+on `Blink.ino:10` stopped at 0.500 s and again at 1.500 s,
+`timer0_millis` read 499 and 1499, and next, step in (into `delay` in
+`wiring.c`) and step out behaved, behind the real Optiboot.
+
+Two hxide features would finish this, using hxemu's release: debugging
+a program hxide didn't build (arduino-cli's `.ino.elf`; today only cargo
+projects can), and an hxide "run on hxemu" target kind that picks
 `hxemu-dap` per project (today the adapter is one setting for all of
-hxide) and passes it the board description. That would be an hxide
-feature, using hxemu's release.
+hxide).
 
 ### hxemu's own releases
 

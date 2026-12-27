@@ -14,6 +14,7 @@ typedef struct hxe_args {
     size_t      n;
     int         nanalog;
     const char *buzzer, *wav;
+    const char *dir;              /* relative paths on the command line are against this (NULL: the working directory) */
     char        err[256];
 } hxe_args;
 

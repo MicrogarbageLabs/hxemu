@@ -68,6 +68,13 @@ int hxe_args_take(hxe_args *a, int argc, char **argv, int *i) {
     return add(a, "firmware = \"%s\"\n", o) ? -1 : 1;
 }
 
+/* path against dir, unless it's absolute (or dir is the working directory) */
+static void rel(char *out, size_t n, const char *dir, const char *path) {
+    bool abs = path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
+    if (abs || !strcmp(dir, ".")) snprintf(out, n, "%s", path);
+    else snprintf(out, n, "%s/%s", dir, path);
+}
+
 hxe_board *hxe_args_board(hxe_args *a, char *err, size_t errlen) {
     if (a->wav && !a->buzzer) { snprintf(err, errlen, "--wav needs --buzzer PIN"); return NULL; }
     if (a->buzzer) {
@@ -77,10 +84,14 @@ hxe_board *hxe_args_board(hxe_args *a, char *err, size_t errlen) {
     }
     hxe_board *b = hxe_board_new();
     if (!b) { snprintf(err, errlen, "out of memory"); return NULL; }
-    if ((a->board && hxe_board_add_file(b, a->board, err, errlen)) ||
-        hxe_board_add(b, a->ini, "the command line", ".", err, errlen) ||
+    const char *dir = a->dir ? a->dir : ".";
+    char board[4096], stim[4096];
+    if (a->board) rel(board, sizeof board, dir, a->board);
+    if (a->stimulus) rel(stim, sizeof stim, dir, a->stimulus);
+    if ((a->board && hxe_board_add_file(b, board, err, errlen)) ||
+        hxe_board_add(b, a->ini, "the command line", dir, err, errlen) ||
         hxe_board_build(b, err, errlen) ||
-        (a->stimulus && hxe_board_stimulus_file(b, a->stimulus, err, errlen))) {
+        (a->stimulus && hxe_board_stimulus_file(b, stim, err, errlen))) {
         hxe_board_free(b);
         return NULL;
     }

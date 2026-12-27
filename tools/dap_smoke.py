@@ -2,7 +2,8 @@
 """tools/dap_smoke.py HXEMU_DAP -- hxemu-dap over a real pipe, with the requests
 hxide's debugger sends lldb-dap, in its order: initialize, launch, a breakpoint,
 configurationDone, the stop, its stack and variables, continue to the exit.
-Uses tests/fw/tick.elf and tests/fw/hello.elf. Exits non-zero on a failure."""
+Uses tests/fw/tick.elf and tests/fw/hello.elf, and the stand-in Arduino core in
+tests/arduino for a launch by FQBN. Exits non-zero on a failure."""
 import json
 import os
 import subprocess
@@ -95,6 +96,22 @@ def main():
     c.send("configurationDone")
     e = c.wait("event", "exited")
     check(e["body"]["exitCode"] == 0, "hello.elf ran to the end of main and exited 0")
+    c.send("disconnect")
+    c.p.wait(5)
+
+    # an Arduino board by FQBN, from the stand-in core in tests/arduino (relative to cwd)
+    c = Client(exe)
+    c.send("initialize", clientID="hxide", adapterID="lldb")
+    c.wait("response", "initialize")
+    c.send("launch", program="tests/fw/tick.elf", cwd=ROOT, stopOnEntry=True,
+           args=["--fqbn", "arduino:avr:uno", "--arduino", "tests/arduino"])
+    r = c.wait("response", "launch")
+    check(r["success"], "launch with --fqbn arduino:avr:uno (%s)" % r.get("message", "ok"))
+    c.send("configurationDone")
+    s = c.wait("event", "stopped")
+    c.send("evaluate", expression="PC", context="watch")
+    pc = c.wait("response", "evaluate")["body"]["result"]
+    check(s["body"]["reason"] == "entry" and pc == "0x0000", "stopped on entry at the sketch's start, past the bootloader (%s)" % pc)
     c.send("disconnect")
     c.p.wait(5)
     print("dap_smoke: all good")

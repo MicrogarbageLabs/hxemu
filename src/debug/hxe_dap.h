@@ -3,8 +3,13 @@
  * firmware in hxemu the way it debugs a program through lldb-dap.
  *
  * launch   program = the firmware ELF (its DWARF gives the source lines, its
- *          symbols the names); args = hxemu options: --mcu NAME, --clock HZ;
- *          stopOnEntry. USART0's output comes back as output events.
+ *          symbols the names); args = hxemu's board options (hxe_args.h:
+ *          --board, --fqbn, --stimulus, --mcu, --clock, the quick parts),
+ *          relative paths against cwd; program replaces the board's
+ *          firmware. stopOnEntry: behind a bootloader, where it jumps to
+ *          the sketch. USART0's output comes back as output events, part
+ *          traces as console output; the stimulus's stop or the board's
+ *          time ends the session.
  * breakpoints  on source lines, through the ELF's line table (a line with no
  *          code slides to the next one that has some).
  * stepping next, stepIn, stepOut by source line. Calls and returns come from

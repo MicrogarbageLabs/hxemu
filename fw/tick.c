@@ -27,8 +27,8 @@ int main(void) {
         have_rx = 0;
         uint8_t c = rx;
         while (!(UCSR0A & (1 << UDRE0))) {}
-        UCSR0A = 1 << TXC0;           /* clear TXC0 (write 1), or the wait below ends at once */
         UDR0 = c;
+        UCSR0A = 1 << TXC0;           /* clear TXC0 (write 1) after UDR0: cleared before, the frame still going out could set it again */
         if (c == '.') break;
     }
     while (!(UCSR0A & (1 << TXC0))) {}

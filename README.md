@@ -58,7 +58,11 @@ the whole design and the roadmap). Working now:
   program the firmware ELF) or VS Code debugs the firmware: source-line
   breakpoints and stepping, exact backtraces through interrupts,
   registers, every I/O register by name, globals, and USART0 in the
-  output pane. Locals need `.debug_info`, which isn't read yet.
+  output pane. The launch's `args` (hxide: the project's `args =`) are
+  the same board options as `hxemu-run`'s, so a sketch is debugged on
+  its board: `--fqbn arduino:avr:uno` (its bootloader runs first;
+  stop-on-entry stops where it hands over), `--board board.cfg` with its
+  parts and stimulus. Locals need `.debug_info`, which isn't read yet.
 
 Unmodified Arduino sketches run: `examples/sketches/` (Blink, Serial,
 Wire with a BME280, analogRead, attachInterrupt, tone, EEPROM), compiled
@@ -92,6 +96,16 @@ dist/hxemu-run/release/hxemu-run --buzzer D9 --wav tone.wav tests/fw/tone.hex
 hxide build release -t hxemu-dap
 HXIDE_LLDB_DAP=$PWD/dist/hxemu-dap/release/hxemu-dap hxide   # then debug tests/fw/tick.elf
 ```
+
+In hxide, the board goes in the firmware project's `args =`:
+
+```ini
+args = --fqbn arduino:avr:uno --trace LED_BUILTIN
+```
+
+hxide debugs only programs it builds itself, so a sketch built by
+arduino-cli can't be opened there yet; any other DAP client can launch
+`hxemu-dap` on its `.ino.elf` with the same `args`.
 
 `fw/` holds the test firmware, built with clang's AVR target and a small
 start-up of its own (`fw/build.sh`; there's no avr-libc in any release

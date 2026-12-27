@@ -3,6 +3,7 @@
  * stops, stack traces, variables, evaluation and steps, on fw/tick.c and
  * fw/hello.c (their ELFs from tests/fw_debug.h, written to the test's folder).
  * hxci tests. */
+#define _DEFAULT_SOURCE        /* realpath */
 #define HXTESTS_IMPLEMENTATION
 #define HXTESTS_SUITE "dap"
 #include "hxtests.h"
@@ -77,7 +78,8 @@ static void write_elf(const unsigned char *img, size_t len, const char *name) {
     fclose(f);
 }
 
-static void start(const unsigned char *img, size_t len, const char *name) {
+/* initialize and launch: cwd, the args array's JSON, stopOnEntry */
+static void start_with(const unsigned char *img, size_t len, const char *name, const char *cwd, const char *argv_json, bool entry) {
     reset();
     write_elf(img, len, name);
     hxe_json j;
@@ -85,8 +87,9 @@ static void start(const unsigned char *img, size_t len, const char *name) {
     HXREQUIRE(find(at, "response", "initialize", &j) >= 0);
     HXCHECK(hxe_json_bool(body(&j), "supportsConfigurationDoneRequest", false));
     hxe_json_free(&j);
-    char args[1024];
-    snprintf(args, sizeof args, "{\"program\":\"%s\",\"cwd\":\"/proj\",\"args\":[\"--clock\",\"16MHz\"],\"stopOnEntry\":false}", elf_path);
+    char args[1800];
+    snprintf(args, sizeof args, "{\"program\":\"%s\",\"cwd\":\"%s\",\"args\":%s,\"stopOnEntry\":%s}",
+             elf_path, cwd, argv_json, entry ? "true" : "false");
     at = request("launch", args);
     HXREQUIRE(find(at, "response", "launch", &j) >= 0);
     if (!hxe_json_bool(&j, "success", false)) hxtests_note("launch: %s", hxe_json_str(&j, "message", "?"));
@@ -94,6 +97,22 @@ static void start(const unsigned char *img, size_t len, const char *name) {
     hxe_json_free(&j);
     HXREQUIRE(find(at, "event", "initialized", &j) >= 0);
     hxe_json_free(&j);
+}
+
+static void start(const unsigned char *img, size_t len, const char *name) {
+    start_with(img, len, name, "/proj", "[\"--clock\",\"16MHz\"]", false);
+}
+
+/* every output event of category from index from on, joined */
+static void outputs(int from, const char *category, char *all, size_t n) {
+    all[0] = 0;
+    for (int i = from; i < nmsgs; i++) {
+        hxe_json j;
+        if (hxe_json_parse(msgs[i], strlen(msgs[i]), &j)) continue;
+        if (!strcmp(hxe_json_str(&j, "event", ""), "output") && !strcmp(hxe_json_str(body(&j), "category", ""), category))
+            strncat(all, hxe_json_str(body(&j), "output", ""), n - strlen(all) - 1);
+        hxe_json_free(&j);
+    }
 }
 
 static int set_bps(const char *path, const char *lines_json, hxe_json *resp) {
@@ -278,6 +297,77 @@ HXTEST(uart_output_and_exit) {
     HXCHECK_EQ_INT((int)hxe_json_num(body(&j), "exitCode", -1), 0);
     hxe_json_free(&j);
     HXREQUIRE(find(at, "event", "terminated", &j) >= 0);
+    hxe_json_free(&j);
+}
+
+/* an Arduino board by FQBN (the stand-in core in tests/arduino): its
+   bootloader runs first, and stopOnEntry stops where it hands over to the
+   sketch, at address 0, not in the bootloader */
+HXTEST(fqbn_launch_stops_on_entry_past_the_bootloader) {
+    char core[1024], rel[1024], argv[2600];
+    const char *f = __FILE__, *slash = strrchr(f, '/');
+    snprintf(rel, sizeof rel, "%.*s/arduino", slash ? (int)(slash - f) : 5, slash ? f : "tests");
+    if (!realpath(rel, core)) snprintf(core, sizeof core, "%s", rel);
+    snprintf(argv, sizeof argv, "[\"--fqbn\",\"arduino:avr:uno\",\"--arduino\",\"%s\"]", core);
+    start_with(fw_tick_elf, sizeof fw_tick_elf, "tick.elf", "/proj", argv, true);
+    char con[2048];
+    outputs(0, "console", con, sizeof con);
+    HXCHECK(strstr(con, "(arduino:avr:uno), with its bootloader") != NULL);
+    char pc[32];
+    evaluate("PC", pc, sizeof pc);
+    HXCHECK_EQ_STR(pc, "0x7E00");                       /* reset starts in the bootloader (BOOTRST) */
+    int at = request("configurationDone", NULL);
+    run(HXE_MS(50));
+    hxe_json j;
+    HXREQUIRE(find(at, "event", "stopped", &j) >= 0);
+    HXCHECK_EQ_STR(hxe_json_str(body(&j), "reason", ""), "entry");
+    hxe_json_free(&j);
+    evaluate("PC", pc, sizeof pc);
+    HXCHECK_EQ_STR(pc, "0x0000");
+    /* and on to a line in the sketch */
+    HXREQUIRE(set_bps("/proj/fw/tick.c", "[{\"line\":24}]", &j) >= 0);
+    hxe_json_free(&j);
+    at = request("continue", "{\"threadId\":1}");
+    run(HXE_MS(50));
+    HXREQUIRE(find(at, "event", "stopped", &j) >= 0);
+    HXCHECK_EQ_STR(hxe_json_str(body(&j), "reason", ""), "breakpoint");
+    hxe_json_free(&j);
+    char name[64], val[64];
+    int line;
+    top_frame(name, sizeof name, &line, NULL, 0);
+    HXCHECK_EQ_STR(name, "main");
+    HXCHECK_EQ_INT(line, 24);
+    evaluate("ticks", val, sizeof val);
+    HXCHECK_EQ_STR(val, "10 (0x0A)");
+}
+
+/* a board file, relative to cwd: its parts and stimulus run under the
+   debugger, and the launch's program replaces the board's firmware */
+HXTEST(board_file_launch_with_parts_and_stimulus) {
+    char p[1200];
+    snprintf(p, sizeof p, "%s/board.cfg", hxtests_dir());
+    FILE *fb = fopen(p, "wb");
+    HXREQUIRE(fb != NULL);
+    fputs("[board]\nstimulus = in.stim\n[chip.u1]\ntype = atmega328p\nclock = 16MHz\nfirmware = not-this.hex\n"
+          "[device.pb0]\ntype = probe\npin = u1.PB0\n", fb);
+    fclose(fb);
+    snprintf(p, sizeof p, "%s/in.stim", hxtests_dir());
+    fb = fopen(p, "wb");
+    HXREQUIRE(fb != NULL);
+    fputs("15ms u1.uart0 = \"ok.\"\n", fb);
+    fclose(fb);
+    start_with(fw_tick_elf, sizeof fw_tick_elf, "tick.elf", hxtests_dir(), "[\"--board\",\"board.cfg\"]", false);
+    int at = request("configurationDone", NULL);
+    run(HXE_MS(100));
+    HXCHECK(!hxe_dap_running(dap));
+    char out[256], con[2048];
+    outputs(at, "stdout", out, sizeof out);
+    HXCHECK_EQ_STR(out, "ok.");                          /* the stimulus typed it; the firmware echoed it */
+    outputs(at, "console", con, sizeof con);
+    HXCHECK(strstr(con, " pb0 1") != NULL);              /* the probe saw PB0 go high after 10 ticks */
+    hxe_json j;
+    HXREQUIRE(find(at, "event", "exited", &j) >= 0);
+    HXCHECK_EQ_INT((int)hxe_json_num(body(&j), "exitCode", -1), 0);
     hxe_json_free(&j);
 }
 

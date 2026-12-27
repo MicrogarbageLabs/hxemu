@@ -7,6 +7,7 @@
 #include "core/hxe_load.h"
 #include "core/hxe_log.h"
 #include "dev/hxe_term.h"
+#include "board/hxe_args.h"
 #include "mcu/hxe_m328p.h"
 
 #include <ctype.h>
@@ -29,12 +30,10 @@ struct hxe_dap {
     int        state;
     bool       done, stop_on_entry, launched;
 
-    hxe_sched  sched;
-    hxe_m328p *m;
-    hxe_runner runner;
-    hxe_term   term;
-    uint64_t   hz;
+    hxe_board *b;                         /* the board: the chip, its parts, its stimulus */
+    hxe_m328p *m;                         /* b->chip */
     char      *cwd;
+    bool       entry_pending;             /* stopOnEntry behind a bootloader: stop when the sketch starts */
     hxe_elf    elf;
     bool       have_elf;
     hxe_lines  lines;
@@ -112,24 +111,6 @@ static void on_log(void *ctx, hxe_log_level lvl, const char *msg) {
 }
 
 /* ---- the machine ---- */
-
-static hxe_uart_frame usart_format(void *ctx) {
-    hxe_avr_usart *u = ctx;
-    unsigned z = ((u->ucsrc >> 1) & 3) | ((u->ucsrb & 4) ? 4 : 0);
-    unsigned p = (u->ucsrc >> 4) & 3;
-    return (hxe_uart_frame){ .bit_time = hxe_avr_usart_bit_time(u), .bits = (uint8_t)(z == 7 ? 9 : 5 + (z & 3)),
-                             .parity = (uint8_t)(p == 3 ? 1 : p == 2 ? 2 : 0), .stop = (u->ucsrc & 8) ? 2 : 1 };
-}
-
-static uint64_t parse_hz(const char *s) {
-    char *end;
-    double v = strtod(s, &end);
-    if (end == s || v <= 0) return 0;
-    if (!strcmp(end, "MHz") || !strcmp(end, "M")) v *= 1e6;
-    else if (!strcmp(end, "kHz") || !strcmp(end, "k")) v *= 1e3;
-    else if (*end && strcmp(end, "Hz")) return 0;
-    return (uint64_t)(v + 0.5);
-}
 
 /* a recorded source path as the client sees it: relative ones against cwd */
 static void put_path(hxe_dap *d, hxe_jbuf *b, int file) {
@@ -238,6 +219,7 @@ static void stopped(hxe_dap *d, const char *reason, const char *desc) {
     flush_uart(d);
     d->state = ST_STOPPED;
     d->step = STEP_NONE;
+    d->entry_pending = false;
     d->m->cpu.stop_check = NULL;
     hxe_jbuf b = { 0 };
     hxe_jb_add(&b, "{\"reason\":");
@@ -263,9 +245,19 @@ bool hxe_dap_done(const hxe_dap *d) { return d->done; }
 void hxe_dap_run(hxe_dap *d, hxe_time slice) {
     if (d->state != ST_RUNNING) return;
     hxe_avr *c = &d->m->cpu;
-    hxe_sched_run(&d->sched, &d->runner, d->sched.now + slice);
+    hxe_board_run(d->b, d->b->sched.now + slice);
     flush_uart(d);
+    if (d->b->stopped || d->b->sched.now >= d->b->limit) {    /* the stimulus's stop, or the board's time */
+        output(d, "console", d->b->stopped ? "hxemu: the stimulus stopped the board\n" : "hxemu: the board's time is up\n");
+        exited(d, 0);
+        return;
+    }
     if (c->state != HXE_AVR_STOPPED) return;
+    if (d->entry_pending && c->stop == HXE_AVR_STOP_STEP) {      /* the sketch's first instruction */
+        d->entry_pending = false;
+        stopped(d, "entry", NULL);
+        return;
+    }
     switch (c->stop) {
     case HXE_AVR_STOP_BREAKPOINT: stopped(d, "breakpoint", NULL); break;
     case HXE_AVR_STOP_STEP:       stopped(d, "step", NULL); break;
@@ -281,41 +273,60 @@ void hxe_dap_run(hxe_dap *d, hxe_time slice) {
 
 /* ---- requests ---- */
 
+static void on_print(void *ctx, const char *line) {
+    hxe_dap *d = ctx;
+    char buf[600];
+    snprintf(buf, sizeof buf, "%s\n", line);
+    output(d, "console", buf);
+}
+
+/* launch: program is the firmware ELF; args are hxemu's board options
+   (hxe_args.h: --board, --fqbn, --stimulus, --mcu, --clock, the parts),
+   relative paths against cwd. The board's own firmware key is replaced by
+   program, so a board file can describe the circuit for any build. */
 static void req_launch(hxe_dap *d, const hxe_json *req, const hxe_json *args) {
     const char *program = hxe_json_str(args, "program", NULL);
     const char *cwd = hxe_json_str(args, "cwd", NULL);
     if (!program) { respond(d, req, false, NULL, "launch needs a program: the firmware ELF"); return; }
     if (d->launched) { respond(d, req, false, NULL, "already launched"); return; }
-    d->hz = 16000000;
-    const char *mcu = "atmega328p";
-    const hxe_json *a = hxe_json_get(args, "args");
-    for (int i = 0; a && a->type == HXE_J_ARR && i < a->n; i++) {
-        const char *s = a->kids[i].type == HXE_J_STR ? a->kids[i].str : "";
-        const char *next = i + 1 < a->n && a->kids[i + 1].type == HXE_J_STR ? a->kids[i + 1].str : NULL;
-        if (!strcmp(s, "--clock") && next) { d->hz = parse_hz(next); i++; }
-        else if (!strcmp(s, "--mcu") && next) { mcu = next; i++; }
-        else { char msg[300]; snprintf(msg, sizeof msg, "hxemu: argument %s isn't one hxemu-dap takes; ignored\n", s); output(d, "console", msg); }
-    }
-    if (!d->hz) { respond(d, req, false, NULL, "--clock: not a frequency"); return; }
-    if (strcmp(mcu, "atmega328p")) { respond(d, req, false, NULL, "unknown chip (atmega328p is the one so far)"); return; }
     if (cwd) { d->cwd = malloc(strlen(cwd) + 1); if (d->cwd) strcpy(d->cwd, cwd); }
 
-    /* relative to cwd */
+    static hxe_args opts;
+    hxe_args_init(&opts);
+    opts.dir = cwd;
+    const hxe_json *a = hxe_json_get(args, "args");
+    int argc = 0;
+    char *argv[66];
+    for (int i = 0; a && a->type == HXE_J_ARR && i < a->n && argc < 64; i++)
+        if (a->kids[i].type == HXE_J_STR) argv[argc++] = a->kids[i].str;
+    for (int i = 0; i < argc; i++) {
+        if (argv[i][0] != '-' || !argv[i][1]) {
+            char msg[300];
+            snprintf(msg, sizeof msg, "hxemu: %s: the firmware is the launch's program; ignored\n", argv[i]);
+            output(d, "console", msg);
+            continue;
+        }
+        int r = hxe_args_take(&opts, argc, argv, &i);
+        if (r < 0) { respond(d, req, false, NULL, opts.err); return; }
+        if (r == 0) { char msg[300]; snprintf(msg, sizeof msg, "hxemu: argument %s isn't one hxemu-dap takes; ignored\n", argv[i]); output(d, "console", msg); }
+    }
+    char *fw[2] = { (char *)program, NULL };
+    int fi = 0;
+    if (hxe_args_take(&opts, 1, fw, &fi) < 0) { respond(d, req, false, NULL, opts.err); return; }
+
+    char err[512] = "";
+    d->b = hxe_args_board(&opts, err, sizeof err);
+    if (!d->b) { respond(d, req, false, NULL, err); return; }
+    d->m = d->b->chip;
+    d->b->print = on_print;
+    d->b->print_ctx = d;
+
     char *path = (char *)program;
     if (program[0] != '/' && cwd) {
         path = malloc(strlen(cwd) + strlen(program) + 2);
         if (path) sprintf(path, "%s/%s", cwd, program);
     }
-    hxe_sched_init(&d->sched);
-    d->m = hxe_m328p_create(&d->sched, d->hz);
-    char err[300] = "";
-    long n = d->m ? hxe_load_file(path, d->m->flash, sizeof d->m->flash, 0x800000, err, sizeof err) : -1;
-    if (n <= 0) {
-        if (path != program) free(path);
-        respond(d, req, false, NULL, err[0] ? err : "the firmware is empty");
-        return;
-    }
-    if (!hxe_elf_open(&d->elf, path, err, sizeof err)) {
+    if (path && !hxe_elf_open(&d->elf, path, err, sizeof err)) {
         d->have_elf = true;
         hxe_lines_load(&d->lines, &d->elf, err, sizeof err);
         if (!d->lines.n) output(d, "console", "hxemu: the ELF has no line table (built without -g?): no source lines\n");
@@ -323,15 +334,16 @@ static void req_launch(hxe_dap *d, const hxe_json *req, const hxe_json *args) {
         output(d, "console", "hxemu: not an ELF file, so no symbols or source lines\n");
     }
     if (path != program) free(path);
+    if (d->b->ard) {
+        char msg[300];
+        snprintf(msg, sizeof msg, "hxemu: %s (%s)%s\n", d->b->ard->name, d->b->ard->fqbn,
+                 d->b->bootloader ? ", with its bootloader" : "");
+        output(d, "console", msg);
+    }
 
     hxe_avr_shadow(&d->m->cpu, true);
-    d->runner = hxe_avr_runner(&d->m->cpu);
-    hxe_term_init(&d->term, &d->sched);
-    d->term.out = on_uart;
-    d->term.out_ctx = d;
-    d->term.fmt = usart_format;
-    d->term.fmt_ctx = &d->m->usart0;
-    hxe_uart_connect(&d->term.end, &d->m->usart0.end);
+    d->b->console.out = on_uart;
+    d->b->console.out_ctx = d;
     d->stop_on_entry = hxe_json_bool(args, "stopOnEntry", false);
     d->launched = true;
     apply_breakpoints(d);
@@ -339,11 +351,26 @@ static void req_launch(hxe_dap *d, const hxe_json *req, const hxe_json *args) {
     event(d, "initialized", NULL);
 }
 
+/* stopOnEntry behind a bootloader: run it until the sketch's reset vector */
+static bool entry_check(void *ctx, hxe_avr *c) {
+    hxe_dap *d = ctx;
+    if (!d->step_budget--) return true;
+    return c->pc == 0;
+}
+
 static void req_configuration_done(hxe_dap *d, const hxe_json *req) {
     respond(d, req, true, NULL, NULL);
     if (!d->m) return;
-    if (d->stop_on_entry) { d->m->cpu.state = HXE_AVR_STOPPED; stopped(d, "entry", NULL); }
-    else resume(d, STEP_NONE);
+    hxe_avr *c = &d->m->cpu;
+    if (d->stop_on_entry && c->pc == 0) { c->state = HXE_AVR_STOPPED; stopped(d, "entry", NULL); return; }
+    resume(d, STEP_NONE);
+    if (d->stop_on_entry) {
+        /* reset starts in a bootloader: the sketch's entry is where it jumps to 0 */
+        d->entry_pending = true;
+        d->step_budget = STEP_BUDGET;
+        c->stop_check = entry_check;
+        c->stop_ctx = d;
+    }
 }
 
 static void frame_name(hxe_dap *d, hxe_jbuf *b, uint32_t addr, bool irq) {
@@ -459,7 +486,7 @@ static void req_variables(hxe_dap *d, const hxe_json *req, const hxe_json *args)
         var(&b, &first, "PC", val, NULL);
         snprintf(val, sizeof val, "%llu", (unsigned long long)c->cycles);
         var(&b, &first, "cycles", val, NULL);
-        snprintf(val, sizeof val, "%.9f s", hxe_seconds(d->sched.now));
+        snprintf(val, sizeof val, "%.9f s", hxe_seconds(d->b->sched.now));
         var(&b, &first, "time", val, NULL);
     } else if (ref == REF_IO) {
         for (uint32_t a = 0x20; a < 0x100; a++) {
@@ -494,7 +521,7 @@ static bool eval(hxe_dap *d, const char *expr, char *out, size_t n) {
     if (!strcmp(e, "SREG") || !strcmp(e, "sreg")) { sreg_text(c->sreg, out, n); return true; }
     if (!strcmp(e, "SP") || !strcmp(e, "sp")) { snprintf(out, n, "0x%04X", c->sp); return true; }
     if (!strcmp(e, "PC") || !strcmp(e, "pc")) { snprintf(out, n, "0x%04X", (unsigned)(c->pc * 2)); return true; }
-    if (!strcmp(e, "time")) { snprintf(out, n, "%.9f s", hxe_seconds(d->sched.now)); return true; }
+    if (!strcmp(e, "time")) { snprintf(out, n, "%.9f s", hxe_seconds(d->b->sched.now)); return true; }
     if (!strcmp(e, "cycles")) { snprintf(out, n, "%llu", (unsigned long long)c->cycles); return true; }
     if (e[0] == '*') {
         char *end;
@@ -588,7 +615,11 @@ hxe_dap *hxe_dap_new(hxe_dap_send_fn send, void *ctx) {
 void hxe_dap_free(hxe_dap *d) {
     if (!d) return;
     hxe_log_set(NULL, NULL);
-    if (d->m) { hxe_sched_cancel(&d->sched, &d->term.ev); hxe_m328p_destroy(d->m); hxe_sched_free(&d->sched); }
+    if (d->b) {
+        char err[300];
+        if (hxe_board_close(d->b, err, sizeof err)) fprintf(stderr, "hxemu-dap: %s\n", err);
+        hxe_board_free(d->b);
+    }
     if (d->have_elf) { hxe_lines_free(&d->lines); hxe_elf_close(&d->elf); }
     for (int i = 0; i < d->nbps; i++) { free(d->bps[i].path); free(d->bps[i].lines); }
     free(d->bps);

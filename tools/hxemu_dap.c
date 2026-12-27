@@ -2,7 +2,8 @@
  * Debug Adapter Protocol's framing (a Content-Length header, a blank line, a
  * JSON body) around src/debug/hxe_dap.c. A DAP client starts it the way it
  * starts lldb-dap; for hxide, HXIDE_LLDB_DAP=path/to/hxemu-dap, and the
- * project's program is the firmware ELF.
+ * project's program is the firmware ELF and its args = the board options
+ * (--fqbn arduino:avr:uno, --board board.cfg).
  *
  * While the firmware runs, the chip advances in slices of simulated time and
  * requests (pause, breakpoints) are read between them. Messages from the
