@@ -516,6 +516,9 @@ static int exec(hxe_avr *c) {
             }
             return 1;
         }
+        /* 0xFFFF is erased flash. Boards walk through it without anything to
+           say: a Nano's fuses start reset 1.5 KB below Optiboot. A NOP, quietly. */
+        if (op == 0xFFFF) return 1;
         if (op & 0x0008) return illegal(c, op);
         {
             int d = D5;

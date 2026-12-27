@@ -60,9 +60,16 @@ the whole design and the roadmap). Working now:
   registers, every I/O register by name, globals, and USART0 in the
   output pane. Locals need `.debug_info`, which isn't read yet.
 
-Not yet: Arduino sketches tried for real (they need arduino-cli or
-avr-gcc, which aren't here; the Arduino tests use a stand-in core in
-`tests/arduino/`), Arduino boards on chips other than the ATmega328P,
+Unmodified Arduino sketches run: `examples/sketches/` (Blink, Serial,
+Wire with a BME280, analogRead, attachInterrupt, tone, EEPROM), compiled
+by arduino-cli and run on an emulated Uno with the real Optiboot in front
+of them, which flashes the LED and waits for an upload after the reset
+button as on the board. `examples/sketches/check.sh` compiles and checks
+them where arduino-cli and its AVR core are installed (hxemu doesn't ship
+them; its own tests use a stand-in core in `tests/arduino/`).
+
+Not yet: Arduino boards on chips other than the ATmega328P (the Mega's
+and Leonardo's definitions read fine; their chips aren't modelled),
 TWI slave mode, the analog comparator, the clock prescaler,
 power-down and the other deep sleep modes, more device models,
 several chips on one board, displays and the logic analyser in the
@@ -77,6 +84,8 @@ dist/hxemu-run/release/hxemu-run --trace D13 tests/fw/blink.hex
 dist/hxemu-run/release/hxemu-run --board boards/uno_button.cfg
 hxide build release -t hxemu
 dist/hxemu/release/hxemu --board boards/uno_button.cfg            # the window
+arduino-cli compile --fqbn arduino:avr:uno --output-dir build/sketch examples/sketches/SerialEcho
+dist/hxemu-run/release/hxemu-run --fqbn arduino:avr:uno build/sketch/SerialEcho.ino.hex
 dist/hxemu-run/release/hxemu-run --analog A0=1.25 tests/fw/adc.hex
 dist/hxemu-run/release/hxemu-run --bme280 21.5,100000,50 tests/fw/bme280.hex
 dist/hxemu-run/release/hxemu-run --buzzer D9 --wav tone.wav tests/fw/tone.hex
